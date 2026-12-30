@@ -2,15 +2,16 @@ package com.chabicht.code_intelligence.chat;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
+import java.util.List;
 
 import org.apache.commons.lang3.StringUtils;
 
 import com.chabicht.code_intelligence.Activator;
 import com.chabicht.code_intelligence.Bean;
-import com.chabicht.code_intelligence.Tuple;
 import com.chabicht.code_intelligence.apiclient.AiApiConnection;
 import com.chabicht.code_intelligence.apiclient.ConnectionFactory;
+import com.chabicht.code_intelligence.apiclient.ModelDefinitions;
+import com.chabicht.code_intelligence.apiclient.ModelProfile;
 import com.chabicht.code_intelligence.chat.tools.ToolProfile;
 import com.chabicht.code_intelligence.model.PromptTemplate;
 import com.chabicht.code_intelligence.util.ModelUtil;
@@ -51,14 +52,6 @@ public class ChatSettings extends Bean {
 	private boolean toolsEnabled = true;
 	private ToolProfile toolProfile = loadDefaultToolProfile();
 	private Map<String, Boolean> toolEnabledStates = new HashMap<>();
-	private static final ReasoningEffort[] OLLAMA_REASONING_EFFORTS = new ReasoningEffort[] {
-			ReasoningEffort.DEFAULT, ReasoningEffort.NONE, ReasoningEffort.LOW, ReasoningEffort.MEDIUM,
-			ReasoningEffort.HIGH };
-
-	// Opus 4.6, Opus 4.7+, Sonnet 4.6 — no NONE/MINIMAL, adds MAX.
-	private static final ReasoningEffort[] ANTHROPIC_REASONING_EFFORTS = new ReasoningEffort[] {
-			ReasoningEffort.DEFAULT, ReasoningEffort.LOW, ReasoningEffort.MEDIUM, ReasoningEffort.HIGH,
-			ReasoningEffort.XHIGH, ReasoningEffort.MAX };
 
 	private static int getDefaultMaxChatTokens() {
 		Activator activator = Activator.getDefault();
@@ -140,7 +133,7 @@ public class ChatSettings extends Bean {
 	}
 
 	public ReasoningEffort getEffectiveReasoningEffort() {
-		return normalizeReasoningEffort(getReasoningControlMode(), reasoningEffort);
+		return getModelProfile().normalize(reasoningEffort);
 	}
 
 	public boolean isToolsEnabled() {
@@ -177,115 +170,25 @@ public class ChatSettings extends Bean {
 		propertyChangeSupport.firePropertyChange("toolEnabledStates." + toolName, oldValue, enabled);
 	}
 
-	public static ReasoningControlMode getReasoningControlMode(AiApiConnection.ApiType apiType) {
-		if (apiType == null) {
-			return ReasoningControlMode.NONE;
-		}
-
-		switch (apiType) {
-		case OPENAI:
-		case OPENAI_RESPONSES:
-			return ReasoningControlMode.EFFORT;
-		case OLLAMA:
-			return ReasoningControlMode.OLLAMA_EFFORT;
-		case ANTHROPIC:
-		case GEMINI:
-			return ReasoningControlMode.TOKEN_BUDGET;
-		default:
-			return ReasoningControlMode.NONE;
-		}
+	List<AiApiConnection> connections() {
+		return ConnectionFactory.getApis();
 	}
 
-	static ReasoningControlMode getReasoningControlMode(AiApiConnection.ApiType apiType, String modelPart) {
-		if (apiType == AiApiConnection.ApiType.ANTHROPIC
-				&& com.chabicht.code_intelligence.apiclient.AnthropicModelCapabilities
-						.forModelId(modelPart).isUseAdaptiveThinkingAndEffort()) {
-			return ReasoningControlMode.EFFORT;
-		}
-		return getReasoningControlMode(apiType);
-	}
-
-	public static ReasoningControlMode getReasoningControlMode(String modelId) {
-		Optional<Tuple<String, String>> tuple = ModelUtil.getProviderModelTuple(modelId);
-		if (tuple.isEmpty()) {
-			return ReasoningControlMode.NONE;
-		}
-
-		String connectionName = tuple.get().getFirst();
-		String modelPart = tuple.get().getSecond();
-		for (AiApiConnection connection : ConnectionFactory.getApis()) {
-			if (StringUtils.equals(connection.getName(), connectionName)) {
-				return getReasoningControlMode(connection.getType(), modelPart);
-			}
-		}
-		return ReasoningControlMode.NONE;
-	}
-
-	public static AiApiConnection.ApiType getApiType(String modelId) {
-		Optional<Tuple<String, String>> tuple = ModelUtil.getProviderModelTuple(modelId);
-		if (tuple.isEmpty()) {
-			return null;
-		}
-		String connectionName = tuple.get().getFirst();
-		for (AiApiConnection connection : ConnectionFactory.getApis()) {
-			if (StringUtils.equals(connection.getName(), connectionName)) {
-				return connection.getType();
-			}
-		}
-		return null;
-	}
-
-	public static boolean supportsReasoning(String modelId) {
-		return getReasoningControlMode(modelId) != ReasoningControlMode.NONE;
-	}
-
-	public static ReasoningEffort[] getSupportedReasoningEfforts(ReasoningControlMode mode) {
-		return getSupportedReasoningEfforts(mode, null);
-	}
-
-	public static ReasoningEffort[] getSupportedReasoningEfforts(ReasoningControlMode mode,
-			AiApiConnection.ApiType apiType) {
-		if (mode == null) {
-			return new ReasoningEffort[0];
-		}
-
-		switch (mode) {
-		case EFFORT:
-			if (apiType == AiApiConnection.ApiType.ANTHROPIC) {
-				return ANTHROPIC_REASONING_EFFORTS.clone();
-			}
-			return ReasoningEffort.values();
-		case OLLAMA_EFFORT:
-			return OLLAMA_REASONING_EFFORTS.clone();
-		default:
-			return new ReasoningEffort[0];
-		}
-	}
-
-	public static ReasoningEffort normalizeReasoningEffort(ReasoningControlMode mode, ReasoningEffort effort) {
-		ReasoningEffort normalized = effort != null ? effort : ReasoningEffort.DEFAULT;
-		if (mode != ReasoningControlMode.OLLAMA_EFFORT) {
-			return normalized;
-		}
-
-		switch (normalized) {
-		case MINIMAL:
-			return ReasoningEffort.LOW;
-		case XHIGH:
-		case MAX:
-			return ReasoningEffort.HIGH;
-		default:
-			for (ReasoningEffort supported : OLLAMA_REASONING_EFFORTS) {
-				if (supported == normalized) {
-					return normalized;
+	public ModelProfile getModelProfile() {
+		var definitions = ModelDefinitions.current();
+		var selection = ModelUtil.getProviderModelTuple(model);
+		if (selection.isPresent()) {
+			for (AiApiConnection connection : connections()) {
+				if (StringUtils.equals(connection.getName(), selection.get().getFirst())) {
+					return definitions.resolve(connection, selection.get().getSecond());
 				}
 			}
-			return ReasoningEffort.DEFAULT;
 		}
+		return definitions.resolve(null, null, null, null);
 	}
 
 	public ReasoningControlMode getReasoningControlMode() {
-		return getReasoningControlMode(model);
+		return getModelProfile().mode();
 	}
 
 	public boolean isReasoningSupportedAndEnabled() {

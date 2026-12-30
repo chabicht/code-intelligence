@@ -44,6 +44,7 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 	private ApiConnectionComposite apiConnectionComp;
 	private PromptTemplateComposite promptTemplateComp;
 
+	private String modelDefinitions;
 	private Text txtCompletionModel;
 	private Text txtCompletionMaxTokens;
 	private Text txtCompletionContextBefore;
@@ -90,8 +91,20 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 		GridData gdApi = new GridData(SWT.FILL, SWT.FILL, true, false, 3, 1);
 		apiConnectionComp.setLayoutData(gdApi);
 
-		// Custom Params Button
-		createCustomParamsButton(main);
+		Composite parameters = new Composite(main, SWT.NONE);
+		GridLayout buttons = new GridLayout(2, false);
+		buttons.marginWidth = buttons.marginHeight = 0;
+		parameters.setLayout(buttons);
+		parameters.setLayoutData(new GridData(SWT.FILL, SWT.CENTER, true, false, 3, 1));
+		createCustomParamsButton(parameters);
+		Button definitions = new Button(parameters, SWT.PUSH);
+		definitions.setText("Model definitions...");
+		definitions.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
+			var dialog = new ModelDefinitionsDialog(getShell(), modelDefinitions);
+			if (dialog.open() == ModelDefinitionsDialog.OK) {
+				modelDefinitions = dialog.result();
+			}
+		}));
 
 		// Completion Section
 		createSeparator(main);
@@ -190,7 +203,6 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 	private void createCustomParamsButton(Composite parent) {
 		Button btnCustomParamsDlog = new Button(parent, SWT.NONE);
 		btnCustomParamsDlog.setText("Custom params...");
-		btnCustomParamsDlog.setLayoutData(new GridData(SWT.LEFT, SWT.CENTER, false, false, 3, 1));
 		btnCustomParamsDlog.addSelectionListener(SelectionListener.widgetSelectedAdapter(e -> {
 			CustomConfigurationParametersDialog dlg = new CustomConfigurationParametersDialog(
 					Display.getCurrent().getActiveShell(), connections);
@@ -274,6 +286,7 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 	private void initializeValues() {
 		IPreferenceStore store = getPreferenceStore();
 
+		modelDefinitions = store.getString(PreferenceConstants.MODEL_DEFINITIONS);
 		txtCompletionModel.setText(store.getString(PreferenceConstants.COMPLETION_MODEL_NAME));
 		txtCompletionMaxTokens
 				.setText(Integer.toString(store.getInt(PreferenceConstants.COMPLETION_MAX_RESPONSE_TOKENS)));
@@ -314,6 +327,7 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 
 		IPreferenceStore store = getPreferenceStore();
 
+		store.setValue(PreferenceConstants.MODEL_DEFINITIONS, modelDefinitions);
 		store.setValue(PreferenceConstants.COMPLETION_MODEL_NAME,
 				PreferenceValidationSupport.normalizeConfiguredModel(txtCompletionModel.getText()));
 		store.setValue(PreferenceConstants.COMPLETION_MAX_RESPONSE_TOKENS,
@@ -351,6 +365,7 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 	protected void performDefaults() {
 		IPreferenceStore store = getPreferenceStore();
 
+		modelDefinitions = store.getDefaultString(PreferenceConstants.MODEL_DEFINITIONS);
 		txtCompletionModel.setText(store.getDefaultString(PreferenceConstants.COMPLETION_MODEL_NAME));
 		txtCompletionMaxTokens
 				.setText(Integer.toString(store.getDefaultInt(PreferenceConstants.COMPLETION_MAX_RESPONSE_TOKENS)));

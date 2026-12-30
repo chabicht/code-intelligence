@@ -4,6 +4,7 @@ package com.chabicht.codeintelligence.preferences;
  * Constant definitions for plug-in preferences
  */
 public class PreferenceConstants {
+	public static final String MODEL_DEFINITIONS = "modelDefinitions";
 
 	public static final String API_CONNECTION_DATA = "apiConnectionData";
 	public static final String COMPLETION_MODEL_NAME = "completionModelName";

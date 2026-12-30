@@ -81,6 +81,7 @@ public class OpenAiResponsesApiClient extends AbstractApiClient implements IAiAp
 		JsonObject req = sanitizePresetForResponses(createFromPresets(PromptType.INSTRUCT));
 		req.addProperty("model", modelName);
 		setPropertyIfNotPresent(req, "temperature", completionPrompt.getTemperature());
+		applyModelProfile(modelProfile(modelName), req, "reasoning", "effort");
 		setPropertyIfNotPresent(req, "max_output_tokens", Activator.getDefault().getMaxCompletionTokens());
 
 		JsonArray input = new JsonArray();
@@ -198,6 +199,7 @@ public class OpenAiResponsesApiClient extends AbstractApiClient implements IAiAp
 		JsonObject req = sanitizePresetForResponses(createFromPresets(PromptType.INSTRUCT));
 		req.addProperty("model", modelName);
 		setPropertyIfNotPresent(req, "temperature", 1);
+		applyModelProfile(modelProfile(modelName), req, "reasoning", "effort");
 		setPropertyIfNotPresent(req, "max_output_tokens", Activator.getDefault().getMaxCompletionTokens());
 
 		JsonArray input = new JsonArray();
@@ -301,6 +303,7 @@ public class OpenAiResponsesApiClient extends AbstractApiClient implements IAiAp
 
 		Map<ChatOption, Object> options = chat.getOptions();
 		applyReasoningOptions(req, options);
+		applyModelProfile(modelProfile(modelName), req, "reasoning", "effort");
 		applyReasoningSummaryAndReplayOptions(req, options);
 		if (options.containsKey(TOOLS_ENABLED) && Boolean.TRUE.equals(options.get(TOOLS_ENABLED))) {
 			ToolProfile profile = (ToolProfile) options.getOrDefault(TOOL_PROFILE, ToolProfile.ALL);
@@ -363,13 +366,10 @@ public class OpenAiResponsesApiClient extends AbstractApiClient implements IAiAp
 	}
 
 	private boolean isReasoningExplicitlyNone(JsonObject req, Map<ChatOption, Object> options) {
-		Object effortOption = options != null ? options.get(REASONING_EFFORT) : null;
-		if (effortOption instanceof ReasoningEffort reasoningEffort && ReasoningEffort.NONE.equals(reasoningEffort)) {
-			return true;
-		}
-
-		JsonObject reasoning = getObject(req, "reasoning");
-		return reasoning != null && StringUtils.equals("none", getString(reasoning, "effort"));
+		String effort = getString(getObject(req, "reasoning"), "effort");
+		if (effort != null) return "none".equals(effort);
+		return options != null && options.get(REASONING_EFFORT) == ReasoningEffort.NONE
+				&& modelProfile(getString(req, "model")).normalize(ReasoningEffort.NONE) == ReasoningEffort.NONE;
 	}
 
 	private void appendIncludeValue(JsonObject req, String includeValue) {

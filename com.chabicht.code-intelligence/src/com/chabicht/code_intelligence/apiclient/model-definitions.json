@@ -1,0 +1,75 @@
+{
+  "rules": [
+    {
+      "provider": "OPENAI",
+      "reasoning": { "mode": "EFFORT", "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"] }
+    },
+    {
+      "provider": "OPENAI_RESPONSES",
+      "reasoning": { "mode": "EFFORT", "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"] }
+    },
+    {
+      "provider": "OPENAI",
+      "modelPattern": "gpt-6(?:\\.2)?-astra(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "reasoning": {
+        "efforts": ["low", "medium", "high", "xhigh", "max"]
+      },
+      "sampling": { "temperature": false, "topP": false }
+    },
+    {
+      "provider": "OPENAI_RESPONSES",
+      "modelPattern": "gpt-6(?:\\.2)?-astra(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "reasoning": {
+        "efforts": ["low", "medium", "high", "xhigh", "max"]
+      },
+      "sampling": { "temperature": false, "topP": false }
+    },
+    {
+      "provider": "OPENAI",
+      "modelPattern": "gpt-6\\.3-astra(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "reasoning": {
+        "efforts": ["low", "medium", "high", "xhigh"]
+      }
+    },
+    {
+      "provider": "OPENAI_RESPONSES",
+      "modelPattern": "gpt-6\\.3-astra(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "reasoning": {
+        "efforts": ["low", "medium", "high", "xhigh", "max"]
+      }
+    },
+    {
+      "provider": "OPENAI",
+      "modelPattern": "(?i).*mistral.*",
+      "compatibility": { "outputTokenParameter": "OMIT" }
+    },
+    {
+      "provider": "OPENAI",
+      "endpointDomain": "fireworks.ai",
+      "compatibility": { "emitStrictToolFlag": false }
+    },
+    {
+      "provider": "ANTHROPIC",
+      "reasoning": { "mode": "EFFORT", "efforts": ["low", "medium", "high", "xhigh", "max"] }
+    },
+    {
+      "provider": "ANTHROPIC",
+      "modelPattern": "(?i).*(?:claude-3(?:[.-]|\\b)|claude(?:-(?:opus|sonnet|haiku))?-4-[0-5](?!\\d)).*",
+      "reasoning": { "mode": "TOKEN_BUDGET" }
+    },
+    {
+      "provider": "ANTHROPIC",
+      "modelPattern": "(?i).*claude-opus-4-[7-9]\\b.*",
+      "sampling": { "temperature": false, "topP": false, "topK": false }
+    },
+    {
+      "provider": "OLLAMA",
+      "reasoning": {
+        "mode": "OLLAMA_EFFORT",
+        "efforts": ["none", "low", "medium", "high"]
+      }
+    },
+    { "provider": "GEMINI", "reasoning": { "mode": "TOKEN_BUDGET" } },
+    { "provider": "XAI", "reasoning": { "mode": "NONE" } }
+  ]
+}

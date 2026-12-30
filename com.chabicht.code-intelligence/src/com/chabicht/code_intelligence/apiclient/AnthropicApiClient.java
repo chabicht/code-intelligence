@@ -16,7 +16,6 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -26,6 +25,7 @@ import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 
 import com.chabicht.code_intelligence.Activator;
+import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningControlMode;
 import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningEffort;
 import com.chabicht.code_intelligence.chat.tools.ToolDefinitions;
 import com.chabicht.code_intelligence.chat.tools.ToolProfile;
@@ -52,9 +52,6 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 	private CompletableFuture<Void> asyncRequest;
 
 	private static final String ANTHROPIC_VERSION = "2023-06-01";
-
-	// Valid effort values accepted by the Anthropic effort parameter.
-	private static final Set<String> ANTHROPIC_EFFORT_API_VALUES = Set.of("low", "medium", "high", "xhigh", "max");
 
 	public AnthropicApiClient(AiApiConnection apiConnection) {
 		super(apiConnection);
@@ -112,11 +109,7 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 		req.addProperty("model", modelName);
 		req.addProperty("max_tokens", Activator.getDefault().getMaxCompletionTokens());
 
-		if (!AnthropicModelCapabilities.forModelId(modelName).isAllowSamplingParams()) {
-			req.remove("temperature");
-			req.remove("top_p");
-			req.remove("top_k");
-		}
+		applyModelProfile(modelProfile(modelName), req, "output_config", "effort");
 
 		JsonArray messages = new JsonArray();
 		JsonObject userMessage = new JsonObject();
@@ -158,8 +151,8 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 		req.add("messages", createMessagesArray(chat));
 
 		// Set thinking mode and max tokens depending on model capabilities.
-		AnthropicModelCapabilities caps = AnthropicModelCapabilities.forModelId(modelName);
-		if (caps.isUseAdaptiveThinkingAndEffort()) {
+		ModelProfile caps = modelProfile(modelName);
+		if (caps.mode() == ReasoningControlMode.EFFORT) {
 			// Current Anthropic models use adaptive thinking. Its summarized display keeps
 			// reasoning visible while output_config selects the optional effort level.
 			req.addProperty("max_tokens", maxResponseTokens);
@@ -169,11 +162,11 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 			req.add("thinking", thinking);
 			Object effortOption = options.get(REASONING_EFFORT);
 			if (effortOption instanceof ReasoningEffort reasoningEffort
-					&& reasoningEffort.getApiValue() != null
-					&& ANTHROPIC_EFFORT_API_VALUES.contains(reasoningEffort.getApiValue())) {
-				JsonObject outputConfig = new JsonObject();
-				outputConfig.addProperty("effort", reasoningEffort.getApiValue());
-				req.add("output_config", outputConfig);
+					&& reasoningEffort.getApiValue() != null) {
+				JsonObject outputConfig = getOrAddJsonObject(req, "output_config");
+				if (!hasNonNullProperty(outputConfig, "effort")) {
+					outputConfig.addProperty("effort", reasoningEffort.getApiValue());
+				}
 			}
 		} else if (options.containsKey(REASONING_ENABLED) && Boolean.TRUE.equals(options.get(REASONING_ENABLED))) {
 			// Legacy path: Opus 4.5 and earlier — manual thinking with budget_tokens.
@@ -187,11 +180,7 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 			req.addProperty("max_tokens", maxResponseTokens);
 		}
 
-		if (!caps.isAllowSamplingParams()) {
-			req.remove("temperature");
-			req.remove("top_p");
-			req.remove("top_k");
-		}
+		applyModelProfile(caps, req, "output_config", "effort");
 
 		// Create assistant message that will be populated with the response
 		ChatConversation.ChatMessage assistantMessage = new ChatConversation.ChatMessage(
@@ -588,6 +577,7 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 		JsonObject req = createFromPresets(PromptType.INSTRUCT);
 		req.addProperty("model", modelName);
 		setPropertyIfNotPresent(req, "max_tokens", 1024);
+		applyModelProfile(modelProfile(modelName), req, "output_config", "effort");
 
 		JsonArray messages = new JsonArray();
 		JsonObject userMessage = new JsonObject();

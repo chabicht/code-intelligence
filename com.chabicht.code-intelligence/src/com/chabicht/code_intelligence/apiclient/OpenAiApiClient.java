@@ -146,9 +146,10 @@ public class OpenAiApiClient extends AbstractApiClient implements IAiApiClient {
 	public CompletionResult performCompletion(String modelName, CompletionPrompt completionPrompt) {
 		JsonObject req = createFromPresets(PromptType.INSTRUCT);
 		req.addProperty("model", modelName);
+		ModelProfile capabilities = modelProfile(modelName);
 		setPropertyIfNotPresent(req, "temperature", completionPrompt.getTemperature());
-		// Fix for MistralAI: they don't support max_completion_tokens
-		if (!modelName.toLowerCase().contains("mistral")) {
+		applyModelProfile(capabilities, req, null, "reasoning_effort");
+		if (capabilities.autoOutputLimit()) {
 			req.addProperty("max_completion_tokens", Activator.getDefault().getMaxCompletionTokens());
 		}
 
@@ -194,23 +195,22 @@ public class OpenAiApiClient extends AbstractApiClient implements IAiApiClient {
 		// Create the JSON request object.
 		JsonObject req = createFromPresets(PromptType.CHAT);
 		req.addProperty("model", modelName);
-		// Fix for MistralAI: they don't support max_completion_tokens
-		if (!modelName.toLowerCase().contains("mistral")) {
+		ModelProfile capabilities = modelProfile(modelName);
+		if (capabilities.autoOutputLimit()) {
 			req.addProperty("max_completion_tokens", maxResponseTokens);
 		}
 		req.addProperty("stream", true);
 
 		Map<ChatOption, Object> options = chat.getOptions();
 		applyReasoningEffort(req, options);
+		applyModelProfile(capabilities, req, null, "reasoning_effort");
 		if (options.containsKey(TOOLS_ENABLED) && Boolean.TRUE.equals(options.get(TOOLS_ENABLED))) {
 			ToolProfile profile = (ToolProfile) options.getOrDefault(TOOL_PROFILE, ToolProfile.ALL);
 			if (apiConnection.isLegacyFormat()) {
 				patchMissingProperties(req, ToolDefinitions.getInstance().getToolDefinitionsOpenAiLegacy(profile));
 			} else {
 				JsonObject toolDefinitionsOpenAi = ToolDefinitions.getInstance().getToolDefinitionsOpenAi(profile);
-				// Hack for Fireworks.AI: they don't support the strict flag in function
-				// definitions.
-				if (apiConnection.getBaseUri().contains("fireworks.ai")) {
+				if (!capabilities.emitStrictToolFlag()) {
 					removeStrictFlag(toolDefinitionsOpenAi);
 				}
 				patchMissingProperties(req, toolDefinitionsOpenAi);
@@ -486,7 +486,9 @@ public class OpenAiApiClient extends AbstractApiClient implements IAiApiClient {
 	public String caption(String modelName, String content) {
 		JsonObject req = createFromPresets(PromptType.INSTRUCT);
 		req.addProperty("model", modelName);
+		ModelProfile capabilities = modelProfile(modelName);
 		setPropertyIfNotPresent(req, "temperature", 1);
+		applyModelProfile(capabilities, req, null, "reasoning_effort");
 
 		JsonArray messages = new JsonArray();
 		JsonObject userMessage = new JsonObject();

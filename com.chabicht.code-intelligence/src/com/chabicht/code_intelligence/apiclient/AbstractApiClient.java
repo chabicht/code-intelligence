@@ -5,6 +5,7 @@ import java.util.Map.Entry;
 
 import com.chabicht.code_intelligence.Activator;
 import com.chabicht.code_intelligence.CustomConfigurationParameters;
+import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningEffort;
 import com.chabicht.code_intelligence.model.PromptType;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
@@ -23,6 +24,35 @@ public class AbstractApiClient {
 	public AbstractApiClient(AiApiConnection apiConnection) {
 		super();
 		this.apiConnection = apiConnection;
+	}
+
+	protected ModelProfile modelProfile(String model) {
+		return ModelDefinitions.current().resolve(apiConnection, model);
+	}
+
+	/** Apply restrictions after merging presets, request defaults and chat options. */
+	protected void applyModelProfile(ModelProfile profile, JsonObject request, String container, String key) {
+		if (!profile.temperature()) request.remove("temperature");
+		if (!profile.topP()) request.remove("top_p");
+		if (!profile.topK()) request.remove("top_k");
+
+		JsonElement target = container == null ? request : request.get(container);
+		if (target == null || !target.isJsonObject()) return;
+		JsonObject object = target.getAsJsonObject();
+		JsonElement value = object.get(key);
+		if (value == null || !value.isJsonPrimitive()) return;
+		for (ReasoningEffort effort : ReasoningEffort.values()) {
+			if (value.getAsString().equals(effort.getApiValue())) {
+				ReasoningEffort effective = profile.normalize(effort);
+				if (effective == ReasoningEffort.DEFAULT) {
+					object.remove(key);
+					if (container != null && object.size() == 0) request.remove(container);
+				} else {
+					object.addProperty(key, effective.getApiValue());
+				}
+				return;
+			}
+		}
 	}
 
 	protected JsonObject createFromPresets(PromptType type) {
