@@ -41,6 +41,7 @@ import org.eclipse.swt.widgets.Text;
 import com.chabicht.code_intelligence.Activator;
 import com.chabicht.code_intelligence.apiclient.AiApiConnection;
 import com.chabicht.code_intelligence.apiclient.AiModel;
+import com.chabicht.code_intelligence.apiclient.ModelProfile;
 import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningControlMode;
 import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningEffort;
 import com.chabicht.code_intelligence.chat.tools.ToolProfile;
@@ -64,6 +65,7 @@ public class ChatSettingsDialog extends Dialog {
 	private Label lblReasoningEffort;
 	private Label lblReasoningTogglePlaceholder;
 	private ComboViewer cvReasoningEffort;
+	private ReasoningControlMode displayedMode;
 	private Label lblReasoningHint;
 	private Button btnReasoningEnabled;
 	private Text txtChatCompletionMaxTokens;
@@ -178,21 +180,20 @@ public class ChatSettingsDialog extends Dialog {
 			@Override
 			public String getText(Object element) {
 				ReasoningEffort reasoningEffort = (ReasoningEffort) element;
-				if (settings.getReasoningControlMode() == ReasoningControlMode.OLLAMA_EFFORT
+				if (displayedMode == ReasoningControlMode.OLLAMA_EFFORT
 						&& ReasoningEffort.NONE.equals(reasoningEffort)) {
 					return "Off";
 				}
 				return reasoningEffort.getDisplayName();
 			}
 		});
-		cvReasoningEffort.setInput(ChatSettings.getSupportedReasoningEfforts(settings.getReasoningControlMode()));
 
 		lblReasoningHint = new Label(grpReasoning, SWT.WRAP);
 		GridData gdReasoningHint = new GridData(SWT.FILL, SWT.CENTER, true, false, 2, 1);
 		gdReasoningHint.widthHint = 320;
 		lblReasoningHint.setLayoutData(gdReasoningHint);
 		lblReasoningHint.setText(
-				"Model default omits the parameter. None sends reasoning=none. Explicit effort support depends on the selected provider and model.");
+				"Model default omits the parameter. Available effort levels depend on the selected provider and model.");
 
 		// Tool Configuration Group
 		Group grpTools = new Group(dialogAreaComposite, SWT.NONE);
@@ -262,13 +263,9 @@ public class ChatSettingsDialog extends Dialog {
 			pts.stream().filter(pt -> PromptType.CHAT.equals(pt.getType()) && pt.isEnabled())
 					.forEach(systemPrompts::add);
 		}
-		settings.addPropertyChangeListener("model", e -> {
-			if (e.getNewValue() instanceof String newString) {
-				updateReasoningEnablement(newString);
-			}
-		});
-		settings.addPropertyChangeListener("reasoningEnabled", e -> updateReasoningEnablement(settings.getModel()));
-		updateReasoningEnablement(settings.getModel());
+		settings.addPropertyChangeListener("model", e -> updateReasoningEnablement());
+		settings.addPropertyChangeListener("reasoningEnabled", e -> updateReasoningEnablement());
+		updateReasoningEnablement();
 
 		btnToolsEnabled.setSelection(settings.isToolsEnabled());
 
@@ -286,19 +283,20 @@ public class ChatSettingsDialog extends Dialog {
 		btnReasoningEnabled.addSelectionListener(new SelectionAdapter() {
 			@Override
 			public void widgetSelected(SelectionEvent e) {
-				updateReasoningEnablement(settings.getModel());
+				updateReasoningEnablement();
 			}
 		});
 	}
 
-	private void updateReasoningEnablement(String modelId) {
+	private void updateReasoningEnablement() {
 		Display.getDefault().syncExec(() -> {
-			ReasoningControlMode reasoningMode = ChatSettings.getReasoningControlMode(modelId);
+			ModelProfile profile = settings.getModelProfile();
+			ReasoningControlMode reasoningMode = profile.mode();
 			boolean supportsReasoning = reasoningMode != ReasoningControlMode.NONE;
 			boolean usesEffortControl = usesReasoningEffortControl(reasoningMode);
 			boolean reasoningInputsEnabled = usesEffortControl ? supportsReasoning
 					: supportsReasoning && settings.isReasoningEnabled();
-			updateReasoningEffortSelection(reasoningMode);
+			updateReasoningEffortSelection(profile);
 			updateReasoningControl(btnReasoningEnabled, null, reasoningMode == ReasoningControlMode.TOKEN_BUDGET,
 					supportsReasoning);
 			toggleVisibility(lblReasoningTogglePlaceholder, reasoningMode == ReasoningControlMode.TOKEN_BUDGET);
@@ -315,19 +313,13 @@ public class ChatSettingsDialog extends Dialog {
 		return reasoningMode == ReasoningControlMode.EFFORT || reasoningMode == ReasoningControlMode.OLLAMA_EFFORT;
 	}
 
-	private void updateReasoningEffortSelection(ReasoningControlMode reasoningMode) {
-		AiApiConnection.ApiType apiType = ChatSettings.getApiType(settings.getModel());
-		ReasoningEffort[] supportedEfforts = ChatSettings.getSupportedReasoningEfforts(reasoningMode, apiType);
-		ReasoningEffort normalizedEffort = ChatSettings.normalizeReasoningEffort(reasoningMode,
-				settings.getReasoningEffort());
-		cvReasoningEffort.setInput(supportedEfforts);
-		cvReasoningEffort.refresh();
-		if (settings.getReasoningEffort() != normalizedEffort) {
-			settings.setReasoningEffort(normalizedEffort);
-		}
-		if (supportedEfforts.length > 0) {
-			cvReasoningEffort.setSelection(new StructuredSelection(normalizedEffort), true);
-		}
+	private void updateReasoningEffortSelection(ModelProfile profile) {
+		displayedMode = profile.mode();
+		if (profile.efforts().isEmpty()) return;
+		ReasoningEffort normalizedEffort = profile.normalize(settings.getReasoningEffort());
+		cvReasoningEffort.setInput(profile.efforts());
+		settings.setReasoningEffort(normalizedEffort);
+		cvReasoningEffort.setSelection(new StructuredSelection(normalizedEffort), true);
 	}
 
 	private void relayoutDialog() {
@@ -364,13 +356,9 @@ public class ChatSettingsDialog extends Dialog {
 		if (reasoningMode == ReasoningControlMode.OLLAMA_EFFORT) {
 			lblReasoningHint.setText(
 					"Model default omits `think`. Off sends `think=false`. Low, Medium, and High send the matching Ollama `think` level when the selected server and model support it.");
-		} else if (reasoningMode == ReasoningControlMode.EFFORT
-				&& ChatSettings.getApiType(settings.getModel()) == AiApiConnection.ApiType.ANTHROPIC) {
-			lblReasoningHint.setText(
-					"Effort controls thinking depth and overall token spend. Model default (high) omits the parameter. Use XHigh for agentic/coding tasks; Max only for the most demanding problems.");
 		} else {
 			lblReasoningHint.setText(
-					"Model default omits the parameter. None sends reasoning=none. Explicit effort support depends on the selected provider and model.");
+					"Model default omits the parameter. Available effort levels depend on the selected provider and model.");
 		}
 		toggleVisibility(lblReasoningHint, visible);
 	}

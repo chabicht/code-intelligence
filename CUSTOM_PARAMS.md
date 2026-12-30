@@ -1,5 +1,7 @@
 # Custom Request Parameters
 
+To change reasoning choices or deployment limits, use [Model definitions](MODEL_DEFINITIONS.md). The plugin sends custom request parameters directly to your provider.
+
 The `Custom params...` dialog lets you attach provider-specific JSON to an API connection.
 
 This is useful when a provider supports request fields that do not have a dedicated setting in the Eclipse preferences UI. For Ollama, this includes parameters such as `num_ctx`, `top_k`, and `top_p`.
@@ -8,7 +10,7 @@ This is useful when a provider supports request fields that do not have a dedica
 
 Open `Window -> Preferences -> Code Intelligence` and click `Custom params...`.
 
-![Screenshot: location of the "Custom params..." button in the settings dialog.](images/custom-params.png)
+![Screenshot: location of the "Custom params..." button in the settings dialog.](com.chabicht.code-intelligence/help/images/custom-params.png)
 
 The dialog stores JSON per:
 

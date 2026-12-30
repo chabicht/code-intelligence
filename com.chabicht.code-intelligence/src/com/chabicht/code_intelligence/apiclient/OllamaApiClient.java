@@ -24,8 +24,6 @@ import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
 
 import com.chabicht.code_intelligence.Activator;
-import com.chabicht.code_intelligence.chat.ChatSettings;
-import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningControlMode;
 import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningEffort;
 import com.chabicht.code_intelligence.chat.tools.ToolDefinitions;
 import com.chabicht.code_intelligence.chat.tools.ToolProfile;
@@ -295,7 +293,7 @@ public class OllamaApiClient extends AbstractApiClient implements IAiApiClient {
 			return;
 		}
 
-		reasoningEffort = ChatSettings.normalizeReasoningEffort(ReasoningControlMode.OLLAMA_EFFORT, reasoningEffort);
+		reasoningEffort = modelProfile(modelName).normalize(reasoningEffort);
 		if (reasoningEffort == ReasoningEffort.DEFAULT || !supportsThinkingRequests(modelName)) {
 			return;
 		}

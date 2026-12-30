@@ -159,6 +159,47 @@ public class AnthropicApiClientReasoningTest {
 		}
 	}
 
+	@Test
+	void captionStripsUnsupportedSampling() throws Exception {
+		try (RecordingAnthropicServer server = new RecordingAnthropicServer("""
+				{"content":[{"text":"title"}]}
+				""")) {
+			AnthropicApiClient client = new AnthropicApiClient(createConnection(server)) {
+				@Override
+				protected JsonObject createFromPresets(PromptType type) {
+					return JsonParser.parseString("""
+							{"temperature":1,"top_p":1,"top_k":10}
+							""").getAsJsonObject();
+				}
+			};
+			client.caption("claude-opus-4-7", "Hello");
+			JsonObject body = server.getRequests().get(0);
+			assertFalse(body.has("temperature"));
+			assertFalse(body.has("top_p"));
+			assertFalse(body.has("top_k"));
+		}
+	}
+
+	@Test
+	void adaptivePresetWinsAndKeepsSiblingFields() throws Exception {
+		try (RecordingAnthropicServer server = new RecordingAnthropicServer(MINIMAL_RESPONSE)) {
+			AnthropicApiClient client = new AnthropicApiClient(createConnection(server)) {
+				@Override
+				protected JsonObject createFromPresets(PromptType type) {
+					return JsonParser.parseString("""
+							{"output_config":{"effort":"high","other":true}}
+							""").getAsJsonObject();
+				}
+			};
+			ChatConversation chat = createChat();
+			chat.getOptions().put(REASONING_EFFORT, ReasoningEffort.LOW);
+			runAndAwait(client, "unknown", chat);
+			JsonObject config = server.getRequests().get(0).getAsJsonObject("output_config");
+			assertEquals("high", config.get("effort").getAsString());
+			assertTrue(config.get("other").getAsBoolean());
+		}
+	}
+
 	// --- helpers ---
 
 	private ChatConversation createChat() {

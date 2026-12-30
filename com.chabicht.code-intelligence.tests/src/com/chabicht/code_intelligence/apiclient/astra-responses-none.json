@@ -1,0 +1,21 @@
+{
+  "request": {
+    "model": "gpt-6.3-astra",
+    "stream": false,
+    "input": "Reply only OK",
+    "max_output_tokens": 64,
+    "store": false,
+    "reasoning": {
+      "effort": "none"
+    }
+  },
+  "status": 400,
+  "response": {
+    "error": {
+      "code": "unsupported_value",
+      "message": "Unsupported value: 'none' is not supported with the 'gpt-6.3-astra' model. Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'.",
+      "param": "reasoning.effort",
+      "type": "invalid_request_error"
+    }
+  }
+}
