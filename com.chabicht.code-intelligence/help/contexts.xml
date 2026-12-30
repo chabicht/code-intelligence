@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<contexts>
+   <context id="model_definitions" title="Model definitions">
+      <description>Use a rule to change the reasoning choices or request parameters for a model. Start with the provider, connection name and model ID. Include only the settings you want to override.
+
+Clear the editor and apply your preferences to restore all bundled defaults. For extra request fields such as Ollama's num_ctx, use Custom params.</description>
+      <topic label="Try a connection override" href="help/model-definitions.html#try-a-connection-override"/>
+      <topic label="How rules combine" href="help/model-definitions.html#how-rules-combine"/>
+      <topic label="Field reference" href="help/model-definitions.html#field-reference"/>
+      <topic label="Self-hosted Ollama" href="help/model-definitions.html#self-hosted-ollama"/>
+      <topic label="Fireworks Chat Completions" href="help/model-definitions.html#fireworks-chat-completions"/>
+      <topic label="Hosted OpenAI-compatible API" href="help/model-definitions.html#hosted-openai-compatible-api"/>
+      <topic label="Troubleshooting" href="help/model-definitions.html#troubleshooting"/>
+      <topic label="Custom request parameters" href="help/custom-params.html"/>
+   </context>
+</contexts>

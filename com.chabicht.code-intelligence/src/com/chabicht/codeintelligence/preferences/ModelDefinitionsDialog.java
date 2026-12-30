@@ -9,7 +9,9 @@ import org.eclipse.swt.widgets.Composite;
 import org.eclipse.swt.widgets.Control;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
+import org.eclipse.ui.PlatformUI;
 
+import com.chabicht.code_intelligence.Activator;
 import com.chabicht.code_intelligence.apiclient.ModelDefinitions;
 
 class ModelDefinitionsDialog extends TitleAreaDialog {
@@ -26,6 +28,9 @@ class ModelDefinitionsDialog extends TitleAreaDialog {
 	protected Control createDialogArea(Composite parent) {
 		Composite area = (Composite) super.createDialogArea(parent);
 		getShell().setText("Model definitions");
+		if (PlatformUI.isWorkbenchRunning()) {
+			PlatformUI.getWorkbench().getHelpSystem().setHelp(getShell(), Activator.PLUGIN_ID + ".model_definitions");
+		}
 		setTitle("Model definitions");
 		setMessage("Override bundled rules for your models and connections. Clear the editor to restore defaults.");
 		editor = new Text(area, SWT.MULTI | SWT.BORDER | SWT.H_SCROLL | SWT.V_SCROLL);

@@ -59,7 +59,7 @@ For `gpt-6-astra` and `gpt-6.2-astra`, including dated snapshots, the plugin omi
 4. Reopen chat settings and select `Work/gpt-6.3-astra`. The effort list now contains Model default, Low, Medium and High. A saved Max resolves to Model default. A second Responses connection called `Team` still offers Max.
 5. To reset only these overrides, clear the editor, click **OK** and apply. **Restore Defaults** on the preference page also resets the page's other settings. Changes apply to subsequent lookups without restarting Eclipse.
 
-![Model definitions editor with a connection-specific override](images/model-definitions.png)
+![Model definitions editor with a connection-specific override](com.chabicht.code-intelligence/help/images/model-definitions.png)
 
 ```json
 {
@@ -357,3 +357,15 @@ Use a JSON object containing a `rules` array. An empty array or blank editor res
 ## Adding a bundled rule
 
 Start with a failing test for the affected API, an adjacent model that should stay unchanged and a captured outgoing request where relevant. Edit [model-definitions.json](com.chabicht.code-intelligence/src/com/chabicht/code_intelligence/apiclient/model-definitions.json) and rerun `./mvn.sh -q verify`. Keep wire formats and runtime probes in the clients. Update this guide and the example assertions in [ModelDefinitionsTest](com.chabicht.code-intelligence.tests/src/com/chabicht/code_intelligence/apiclient/ModelDefinitionsTest.java).
+
+### Updating Eclipse help
+
+The **?** button in the Model definitions dialog opens Eclipse context help. The plug-in includes the HTML pages and screenshots so Eclipse PDE exports work offline without a Maven build.
+
+After editing this guide, [Custom request parameters](CUSTOM_PARAMS.md) or the [Model selection](README.md#model-selection) section, run `GenerateHelp` as a Java application in the Eclipse test project. You can also run it from the repository root with JDK 17 or later.
+
+```sh
+java -cp 'com.chabicht.code-intelligence/lib/*' com.chabicht.code-intelligence.tests/src/com/chabicht/codeintelligence/preferences/GenerateHelp.java
+```
+
+Refresh the plug-in project in Eclipse before exporting. Commit both Markdown changes and regenerated pages under [help/](com.chabicht.code-intelligence/help/). Update [contexts.xml](com.chabicht.code-intelligence/help/contexts.xml) when changing the related topics. `ModelDefinitionsHelpTest` checks for stale pages and broken local links.

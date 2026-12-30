@@ -10,7 +10,7 @@ This is useful when a provider supports request fields that do not have a dedica
 
 Open `Window -> Preferences -> Code Intelligence` and click `Custom params...`.
 
-![Screenshot: location of the "Custom params..." button in the settings dialog.](images/custom-params.png)
+![Screenshot: location of the "Custom params..." button in the settings dialog.](com.chabicht.code-intelligence/help/images/custom-params.png)
 
 The dialog stores JSON per:
 
