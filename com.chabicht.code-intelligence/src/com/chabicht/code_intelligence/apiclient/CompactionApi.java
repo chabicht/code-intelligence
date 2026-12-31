@@ -11,6 +11,7 @@ import java.util.List;
 import com.chabicht.code_intelligence.apiclient.AiApiConnection.ApiType;
 import com.chabicht.code_intelligence.model.ChatConversation;
 import com.chabicht.code_intelligence.model.ChatConversation.ChatMessage;
+import com.chabicht.code_intelligence.model.PromptType;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -68,42 +69,40 @@ final class CompactionApi {
 		return json;
 	}
 
-	private JsonObject build(ChatConversation chat, int limit) {
-		JsonObject body = ((AbstractApiClient) model.getConn().getApiClient()).chatRequest(model.getModelName(), chat, limit);
+	private JsonObject build(ChatConversation chat) {
+		var client = (AbstractApiClient) model.getConn().getApiClient();
+		int limit = 0;
+		if (type == ApiType.ANTHROPIC) {
+			// Messages requires max_tokens even for native compaction.
+			var preset = client.createFromPresets(PromptType.CHAT);
+			limit = client.hasNonNullProperty(preset, "max_tokens")
+					? preset.get("max_tokens").getAsInt()
+					: ContextBudget.smaller(16384, model.profile().output());
+		}
+		JsonObject body = client.chatRequest(model.getModelName(), chat, limit);
 		for (String key : List.of("previous_response_id", "conversation", "stream_options", "context_management",
 				"compaction", "background", "stream", "prompt")) body.remove(key);
 		return body;
 	}
 
-	String summarize(ChatMessage input, int limit, String part) throws IOException, InterruptedException {
+	String summarize(ChatMessage input, String part) throws IOException, InterruptedException {
 		ChatConversation chat = new ChatConversation();
 		chat.addMessage(input, false);
-		var body = build(chat, limit);
+		var body = build(chat);
 		for (String key : List.of("tools", "functions", "tool_choice", "function_call", "parallel_tool_calls",
 				"toolConfig", "tool_config", "instructions", "system", "system_instruction", "systemInstruction",
 				"response_format")) body.remove(key);
 		if (type != ApiType.GEMINI) body.addProperty("stream", false);
-		if (body.has("max_completion_tokens")) {
-			body.remove("max_tokens");
-			body.addProperty("max_completion_tokens", Math.min(limit, body.get("max_completion_tokens").getAsInt()));
-		} else if (type == ApiType.OPENAI && body.has("max_tokens")) {
-			body.addProperty("max_tokens", Math.min(limit, body.get("max_tokens").getAsInt()));
-		} else {
-			body.remove("max_tokens");
-		}
 		String path = switch (type) {
-		case OPENAI, XAI -> "chat/completions";
-		case OPENAI_RESPONSES -> {
-			body.addProperty("max_output_tokens", limit);
-			yield "responses";
+		case OPENAI, XAI -> {
+			if (string(body, "max_completion_tokens").isEmpty()) body.remove("max_completion_tokens");
+			if (body.has("max_completion_tokens") || string(body, "max_tokens").isEmpty()) body.remove("max_tokens");
+			yield "chat/completions";
 		}
-		case ANTHROPIC -> {
-			body.addProperty("max_tokens", limit);
-			yield "messages";
-		}
+		case OPENAI_RESPONSES -> "responses";
+		case ANTHROPIC -> "messages";
 		case GEMINI -> model.getModelName() + ":generateContent";
 		case OLLAMA -> {
-			body.getAsJsonObject("options").addProperty("num_predict", limit);
 			body.addProperty("think", false);
 			yield "api/chat";
 		}
@@ -176,7 +175,7 @@ final class CompactionApi {
 				appendCount(message, counts.getAsJsonObject("completion_tokens_details"), "Reasoning", "reasoning_tokens");
 		}
 		message.append("\n\nTry a compaction prompt that asks for a shorter handoff or choose another summary model. "
-				+ "Check the summary model’s context and output limits in Model Definitions.");
+				+ "Check the summary model’s provider limits and CHAT preset.");
 		return new IOException(message.toString());
 	}
 
@@ -211,7 +210,7 @@ final class CompactionApi {
 	record Window(String json, String display) {}
 
 	Window compact(ChatConversation prefix) throws IOException, InterruptedException {
-		var body = build(prefix, 16000);
+		var body = build(prefix);
 		if (type == ApiType.OPENAI_RESPONSES) {
 			JsonObject request = new JsonObject();
 			for (String key : List.of("model", "input", "instructions"))

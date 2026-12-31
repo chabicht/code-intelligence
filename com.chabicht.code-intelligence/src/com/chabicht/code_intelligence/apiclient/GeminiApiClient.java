@@ -96,14 +96,14 @@ public class GeminiApiClient extends AbstractApiClient implements IAiApiClient {
 
 		JsonObject genConfig = getOrAddJsonObject(req, "generationConfig");
 		setPropertyIfNotPresent(genConfig, "temperature", 0.1);
-		genConfig.addProperty("maxOutputTokens", maxResponseTokens);
+		if (maxResponseTokens > 0) genConfig.addProperty("maxOutputTokens", maxResponseTokens);
 
 		// Reasoning
 		JsonObject thinkingConfig = new JsonObject();
 		if (options.containsKey(REASONING_ENABLED) && Boolean.TRUE.equals(options.get(REASONING_ENABLED))) {
 			int reasoningBudgetTokens = (int) options.get(REASONING_BUDGET_TOKENS);
 
-			genConfig.addProperty("maxOutputTokens", maxResponseTokens + reasoningBudgetTokens);
+			if (maxResponseTokens > 0) genConfig.addProperty("maxOutputTokens", maxResponseTokens + reasoningBudgetTokens);
 
 			thinkingConfig.addProperty("includeThoughts", true);
 			thinkingConfig.addProperty("thinkingBudget", reasoningBudgetTokens);

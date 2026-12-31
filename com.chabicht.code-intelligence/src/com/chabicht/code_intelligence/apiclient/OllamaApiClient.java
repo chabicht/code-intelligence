@@ -196,7 +196,7 @@ public class OllamaApiClient extends AbstractApiClient implements IAiApiClient {
 
 		JsonObject options = getOrAddJsonObject(req, "options");
 		// setPropertyIfNotPresent(options, NUM_CTX, DEFAULT_CONTEXT_SIZE);
-		setPropertyIfNotPresent(options, "num_predict", maxResponseTokens);
+		if (maxResponseTokens > 0) setPropertyIfNotPresent(options, "num_predict", maxResponseTokens);
 		return req;
 	}
 

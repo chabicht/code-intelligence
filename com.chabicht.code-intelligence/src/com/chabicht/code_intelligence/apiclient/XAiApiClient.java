@@ -173,7 +173,7 @@ public class XAiApiClient extends AbstractApiClient implements IAiApiClient {
 		JsonObject req = createFromPresets(PromptType.CHAT);
 		req.addProperty("model", modelName);
 		req.addProperty("stream", true);
-		req.addProperty("max_completion_tokens", maxResponseTokens); // Corrected parameter name
+		if (maxResponseTokens > 0) req.addProperty("max_completion_tokens", maxResponseTokens);
 		req.add("messages", messagesJson);
 
 		Map<ChatOption, Object> options = chat.getOptions();

@@ -14,7 +14,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
 public abstract class AbstractApiClient {
-	/** Build without starting a stream or appending the assistant placeholder. */
+	/** Build without streaming or appending a placeholder. Zero leaves optional output limits to presets or the provider. */
 	abstract JsonObject chatRequest(String modelName, ChatConversation chat, int maxResponseTokens);
 
 

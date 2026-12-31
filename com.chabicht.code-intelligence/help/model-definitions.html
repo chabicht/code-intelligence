@@ -425,6 +425,11 @@ td, code { overflow-wrap: anywhere; }
 <p>Compaction sends conversation content, including file context, tool arguments and results, to the summary model. It can incur charges. Check the destination before approving a different connection. To revoke approvals, use <strong>Compaction preferences</strong>. Set <code>images</code> to false on a text-only summary model to send image names with an omission notice.</p>
 <p>Use <strong>Test compaction</strong> to preview an editable sample before sending it. Inspect the handoff for accuracy. No tools run during summarization. The sample stays out of chat history. A short sample may already be smaller than its summary.</p>
 <p>If compaction fails, retry, stop or send once without compaction. Reduce the number of retained turns or the size of pending context if they alone fill the window. A context error or empty response offers a manual retry. An empty response can have other causes, so also check provider logs. The history size limit applies to both chats.</p>
+<h3 id="compaction-output-limits">Compaction output limits</h3>
+<p>For portable compaction, OpenAI Chat Completions (including vLLM), OpenAI Responses, Ollama, Gemini and xAI choose their own output limits by default. An explicit output limit in the summary connection's CHAT preset still applies. The chat view's ordinary reply limit applies again when the conversation resumes.</p>
+<p>Anthropic requires <code>max_tokens</code> for both portable and native compaction. The plugin uses an explicit CHAT preset value when present. Otherwise it requests 16,384 tokens or the model's <code>tokenLimits.output</code> if smaller.</p>
+<p>The plugin reserves space for summaries when splitting long histories. It checks that the resulting continuation fits the known context window and reduces the estimated size before saving it.</p>
+<p>If the provider reports <code>finish_reason = length</code>, it stopped generating the handoff at a token limit. The error shows the summary model, the requested output limit when set and available usage counts. Reasoning can consume output tokens. Try a more concise compaction prompt or another summary model.</p>
 <h3 id="reading-the-context-gauge">Reading the context gauge</h3>
 <p>The gauge estimates how much of the <strong>chat model's</strong> context window the next request will use, even when a different model generates the handoff. The estimate includes the conversation, draft, attached context, images, tool definitions, calls and results. Actual token counts can differ. Leave room for the reply.</p>
 <p>Hover over <strong>Context</strong> or the bar to see where the capacity came from, the configured threshold and whether automatic compaction is enabled.</p>
@@ -491,7 +496,6 @@ td, code { overflow-wrap: anywhere; }
 </code></pre>
 <p>Use the exact model tags shown in Eclipse. If Qwen appears as <code>qwen4:latest</code>, change the outer <code>model</code> selector to <code>qwen4:latest</code>. Keep <code>compaction.model</code> set to <code>Local/granite4.2:3b</code>. If your connection has a different name, replace <code>Local</code> in both fields.</p>
 <p>The plugin sends <code>&quot;think&quot;: false</code> automatically on Ollama compaction requests.</p>
-<p>If the provider reports <code>finish_reason = length</code>, it stopped generating the handoff at a token limit. The error shows the summary model, the requested output limit when set and available usage counts. Reasoning can consume output tokens. Try a more concise compaction prompt or another summary model. The summary has a separate budget from ordinary chat responses.</p>
 <h2 id="field-reference">Field reference</h2>
 <p>Use a JSON object containing a <code>rules</code> array. An empty array or blank editor resets the user layer. There is no version field. Unknown fields, explicit nulls and incorrect types are invalid. All rule fields except <code>provider</code> are optional.</p>
 <table>

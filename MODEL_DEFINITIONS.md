@@ -366,6 +366,16 @@ Use **Test compaction** to preview an editable sample before sending it. Inspect
 
 If compaction fails, retry, stop or send once without compaction. Reduce the number of retained turns or the size of pending context if they alone fill the window. A context error or empty response offers a manual retry. An empty response can have other causes, so also check provider logs. The history size limit applies to both chats.
 
+### Compaction output limits
+
+For portable compaction, OpenAI Chat Completions (including vLLM), OpenAI Responses, Ollama, Gemini and xAI choose their own output limits by default. An explicit output limit in the summary connection's CHAT preset still applies. The chat view's ordinary reply limit applies again when the conversation resumes.
+
+Anthropic requires `max_tokens` for both portable and native compaction. The plugin uses an explicit CHAT preset value when present. Otherwise it requests 16,384 tokens or the model's `tokenLimits.output` if smaller.
+
+The plugin reserves space for summaries when splitting long histories. It checks that the resulting continuation fits the known context window and reduces the estimated size before saving it.
+
+If the provider reports `finish_reason = length`, it stopped generating the handoff at a token limit. The error shows the summary model, the requested output limit when set and available usage counts. Reasoning can consume output tokens. Try a more concise compaction prompt or another summary model.
+
 ### Reading the context gauge
 
 The gauge estimates how much of the **chat model's** context window the next request will use, even when a different model generates the handoff. The estimate includes the conversation, draft, attached context, images, tool definitions, calls and results. Actual token counts can differ. Leave room for the reply.
@@ -413,8 +423,6 @@ Select `Local/qwen4` as your chat model. This rule sends the conversation to `gr
 Use the exact model tags shown in Eclipse. If Qwen appears as `qwen4:latest`, change the outer `model` selector to `qwen4:latest`. Keep `compaction.model` set to `Local/granite4.2:3b`. If your connection has a different name, replace `Local` in both fields.
 
 The plugin sends `"think": false` automatically on Ollama compaction requests.
-
-If the provider reports `finish_reason = length`, it stopped generating the handoff at a token limit. The error shows the summary model, the requested output limit when set and available usage counts. Reasoning can consume output tokens. Try a more concise compaction prompt or another summary model. The summary has a separate budget from ordinary chat responses.
 
 ## Field reference
 

@@ -191,9 +191,10 @@ public final class Compaction {
 			String prompt, int available, Consumer<String> progress) throws IOException, InterruptedException {
 		if (prompt == null || prompt.isBlank()) throw new IOException("Compaction instructions cannot be empty.");
 		int capacity = budget.capacity() == 0 ? 16384 : budget.capacity();
-		int limit = Math.min(available, ContextBudget.smaller(Math.min(4096, capacity / 4), target.profile().output()));
-		int room = capacity - 128 - ContextBudget.text(prompt) - 2 * limit;
-		if (room < 64 || limit < 32) throw new IOException("Insufficient room for instructions and summary. Choose a larger context.");
+		// Reserve space for both handoffs when splitting history. This is only a planning estimate.
+		int reserve = Math.min(available, ContextBudget.smaller(Math.min(4096, capacity / 4), target.profile().output()));
+		int room = capacity - 128 - ContextBudget.text(prompt) - 2 * reserve;
+		if (room < 64 || reserve < 32) throw new IOException("Insufficient room for instructions and summary. Choose a larger context.");
 		var api = new CompactionApi(target);
 		boolean vision = !Boolean.FALSE.equals(target.profile().compaction().images());
 		var chunks = chunks(messages, room, vision);
@@ -205,16 +206,18 @@ public final class Compaction {
 			var chunk = chunks.get(i);
 			String instructions = prompt + (summary.isEmpty() ? "" :
 					"\nUpdate the cumulative handoff with the next excerpt. Return the complete revised handoff.\nPrevious handoff:\n" + summary);
-			if (ContextBudget.text(instructions) + room + limit + 64 > capacity)
+			int excerptSize = ContextBudget.text(chunk.getContent())
+					+ chunk.getImageAttachments().stream().mapToInt(ContextBudget::image).sum();
+			if (ContextBudget.text(instructions) + excerptSize + reserve + 64 > capacity)
 				throw new IOException("Cumulative handoff exceeds the remaining window.");
 			chunk.setContent(instructions + "\n\nConversation excerpt:\n" + chunk.getContent());
 			try {
-				summary = api.summarize(chunk, limit, part);
+				summary = api.summarize(chunk, part);
 			} catch (CompactionApi.Rejected e) {
 				if (!e.unsupported() || chunk.getImageAttachments().isEmpty()) throw e;
 				chunk.setContent(chunk.getContent() + "\nVisual content omitted (model rejected images).");
 				chunk.getImageAttachments().clear();
-				summary = api.summarize(chunk, limit, part);
+				summary = api.summarize(chunk, part);
 			}
 		}
 		return summary;

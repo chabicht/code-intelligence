@@ -196,7 +196,7 @@ public class OpenAiApiClient extends AbstractApiClient implements IAiApiClient {
 		JsonObject req = createFromPresets(PromptType.CHAT);
 		req.addProperty("model", modelName);
 		ModelProfile capabilities = modelProfile(modelName);
-		if (capabilities.autoOutputLimit()) {
+		if (maxResponseTokens > 0 && capabilities.autoOutputLimit()) {
 			req.addProperty("max_completion_tokens", maxResponseTokens);
 		}
 		req.addProperty("stream", true);

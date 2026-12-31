@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.chabicht.code_intelligence.Activator;
+import com.chabicht.code_intelligence.CustomConfigurationParameters;
 import com.chabicht.code_intelligence.model.ChatHistoryEntry;
 import com.chabicht.code_intelligence.apiclient.AiApiConnection.ApiType;
 import com.chabicht.code_intelligence.apiclient.CompactionSettings.Strategy;
@@ -170,6 +172,16 @@ class CompactionTest {
 			assertTrue(next.isHandoff(next.getMessages().get(1)));
 			assertEquals(chat.getCompactionOverrides(), Compaction.copy(next).getCompactionOverrides());
 			var req = requests.get(requests.size() - 1);
+			switch (type) {
+			case OPENAI, XAI -> {
+				assertFalse(req.has("max_completion_tokens"));
+				assertFalse(req.has("max_tokens"));
+			}
+			case OPENAI_RESPONSES -> assertFalse(req.has("max_output_tokens"));
+			case OLLAMA -> assertFalse(req.getAsJsonObject("options").has("num_predict"));
+			case GEMINI -> assertFalse(req.getAsJsonObject("generationConfig").has("maxOutputTokens"));
+			case ANTHROPIC -> assertEquals(16384, req.get("max_tokens").getAsInt());
+			}
 			assertFalse(req.has("tools"));
 			assertFalse(req.has("previous_response_id"));
 			for (String needle : List.of("unresolved-first", "Example.java", "File.java", "Evidence", "Summarize"))
@@ -228,6 +240,7 @@ class CompactionTest {
 				""";
 		var next = compact(history(), model, Strategy.AUTO, false);
 		assertEquals("compact-2026-09-04", beta);
+		assertEquals(16384, requests.get(0).get("max_tokens").getAsInt());
 		assertEquals("summarize", requests.get(0).getAsJsonObject("compaction").get("type").getAsString());
 		var replay = ((AbstractApiClient) model.getConn().getApiClient()).chatRequest("coder", next, 123);
 		assertEquals(123, replay.get("max_tokens").getAsInt());
@@ -249,7 +262,7 @@ class CompactionTest {
 		assertTrue(requests.size() > 2);
 		assertTrue(requests.get(1).toString().contains("Previous handoff"));
 		for (var request : requests) assertEquals(new com.google.gson.JsonPrimitive(false), request.get("think"));
-		assertEquals(512, requests.get(0).getAsJsonObject("options").get("num_predict").getAsInt());
+		assertTrue(requests.stream().noneMatch(r -> r.getAsJsonObject("options").has("num_predict")));
 	}
 
 	@Test
@@ -317,18 +330,56 @@ class CompactionTest {
 	}
 
 	@Test
-	void truncatedOutputReportsRequestedCapAndProviderUsage() {
+	void anthropicCompactionRespectsLowerModelOutputLimit() throws Exception {
+		var model = new AiModelConnection(model(ANTHROPIC).getConn(), "coder") {
+			@Override
+			public ModelProfile profile() {
+				return ModelDefinitions.parse("""
+						{"rules":[{"provider":"ANTHROPIC","tokenLimits":{"output":8192}}]}
+						""").resolve(getConn(), getModelName());
+			}
+		};
+		response = """
+				{"stop_reason":"end_turn","content":[{"type":"text","text":"Resume here"}]}
+				""";
+		compact(history(), model, Strategy.PORTABLE, false);
+		assertEquals(8192, requests.get(0).get("max_tokens").getAsInt());
+	}
+
+	@Test
+	void explicitOutputPresetsSurviveCompaction() throws Exception {
+		var presets = CustomConfigurationParameters.getInstance();
+		var original = presets.getMap();
+		try {
+			presets.setMap(Map.of("Local", Map.of("CHAT", "{\"max_completion_tokens\":12000}")));
+			response = OPEN;
+			compact(history(), model(OPENAI), Strategy.PORTABLE, false);
+			assertEquals(12000, requests.get(0).get("max_completion_tokens").getAsInt());
+			presets.setMap(Map.of("Local", Map.of("CHAT", "{\"max_tokens\":8192}")));
+			response = """
+					{"stop_reason":"max_tokens","content":[]}
+					""";
+			var error = assertThrows(IOException.class, () -> compact(history(), model(ANTHROPIC), Strategy.PORTABLE, false));
+			assertTrue(error.getMessage().contains("output limit: 8192"));
+			assertEquals(8192, requests.get(1).get("max_tokens").getAsInt());
+		} finally {
+			presets.setMap(original);
+		}
+	}
+
+	@Test
+	void truncatedOutputReportsProviderLimitAndUsage() {
 		response = """
 				{"choices":[{"finish_reason":"length","message":{"content":"discard me"}}],
 				 "usage":{"prompt_tokens":743,"completion_tokens":4096,"completion_tokens_details":{"reasoning_tokens":3100}}}
 				""";
 		var error = assertThrows(IOException.class, () -> compact(history(), model(OPENAI), Strategy.PORTABLE, false));
-		for (String text : List.of("Local/coder", "part 1 of 1", "finish_reason = length", "output limit: 4096",
+		for (String text : List.of("Local/coder", "part 1 of 1", "finish_reason = length", "The provider chose the output limit.",
 				"Input: 743", "Output: 4096", "Reasoning: 3100")) assertTrue(error.getMessage().contains(text), text);
 		assertFalse(error.getMessage().contains("discard me"));
 		response = "{\"done\":true,\"done_reason\":\"length\",\"eval_count\":512}";
 		error = assertThrows(IOException.class, () -> compact(history(), model(OLLAMA), Strategy.PORTABLE, false));
-		assertTrue(error.getMessage().contains("output limit: 512"));
+		assertTrue(error.getMessage().contains("The provider chose the output limit."));
 		assertTrue(error.getMessage().contains("Output: 512"));
 	}
 
