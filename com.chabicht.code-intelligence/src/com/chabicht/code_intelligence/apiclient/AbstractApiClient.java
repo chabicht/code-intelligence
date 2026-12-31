@@ -6,12 +6,17 @@ import java.util.Map.Entry;
 import com.chabicht.code_intelligence.Activator;
 import com.chabicht.code_intelligence.CustomConfigurationParameters;
 import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningEffort;
+import com.chabicht.code_intelligence.model.ChatConversation;
+import com.chabicht.code_intelligence.model.ChatConversation.ChatMessage;
 import com.chabicht.code_intelligence.model.PromptType;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
-public class AbstractApiClient {
+public abstract class AbstractApiClient {
+	/** Build without starting a stream or appending the assistant placeholder. */
+	abstract JsonObject chatRequest(String modelName, ChatConversation chat, int maxResponseTokens);
+
 
 	protected final AiApiConnection apiConnection;
 	protected final transient Gson gson = initGson();
@@ -24,6 +29,15 @@ public class AbstractApiClient {
 	public AbstractApiClient(AiApiConnection apiConnection) {
 		super();
 		this.apiConnection = apiConnection;
+	}
+
+	protected static void recordContextOverflow(ChatMessage message, String error) {
+		String lower = error.toLowerCase(java.util.Locale.ROOT);
+		if (lower.contains("context_length_exceeded") || lower.contains("maximum context length")
+				|| lower.contains("prompt is too long") || lower.contains("exceeds the context")
+				|| lower.contains("input token count exceeds") || lower.contains("context window exceeded")) {
+			message.setMetadata("context_overflow", true);
+		}
 	}
 
 	protected ModelProfile modelProfile(String model) {

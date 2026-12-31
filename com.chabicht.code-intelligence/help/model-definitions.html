@@ -136,7 +136,7 @@ td, code { overflow-wrap: anywhere; }
   ]
 }
 </code></pre>
-<p>Definitions describe capabilities locally. They do not add models to the provider's list, change connections, enforce token limits or enable compaction. Use <a href="custom-params.html#increase-the-context-window">custom parameters</a> to configure Ollama's actual context size.</p>
+<p>Definitions describe capabilities locally. Capacity settings guide conversation compaction. Ordinary response limits stay unchanged. Use <a href="custom-params.html#increase-the-context-window">custom parameters</a> to configure Ollama's actual context size.</p>
 <h2 id="how-rules-combine">How rules combine</h2>
 <p>Each rule requires a provider. All its selectors must match. Omitted selectors match everything, so a provider-only rule affects every connection of that type. Names and model IDs are case-sensitive. Patterns use Java regular expressions against the <strong>whole</strong> provider ID. Use <code>(?i)</code> for case-insensitive matching and double backslashes in JSON. A slash needs no escaping.</p>
 <p>The plugin applies provider defaults and bundled exceptions first, then user rules. Within each layer, a connection-specific rule outranks a general one. Next, an exact model outranks a pattern, which outranks an omitted model. A domain breaks further ties. Otherwise the last matching rule wins. Each property is independent. Effort lists replace earlier lists as a unit.</p>
@@ -395,6 +395,54 @@ td, code { overflow-wrap: anywhere; }
 }
 </code></pre>
 <p>For <code>Google/models/gemini-example</code>, keep the <code>models/</code> prefix in the rule. Gemini retains its budget control. <code>Research/grok-example</code> still has no reasoning control. These entries only record capacity. To change how many tokens the plugin requests, edit <strong>Max. response tokens</strong> in the relevant Chat or Completion section of preferences.</p>
+<h2 id="conversation-compaction">Conversation compaction</h2>
+<p>Use <strong>Compact conversation</strong> in an idle chat to save the original and start a continuation. Automatic compaction checks the estimated context before user requests and after completed tool batches. The bar shows an estimate based on text, attached files, images and tools. A striped bar means capacity is unknown and only manual compaction is available. The default trigger is 80%. Estimates can miss the actual limit, especially with images or reasoning. Leave room for the response.</p>
+<p>Set defaults in <strong>Preferences → Code Intelligence → Compaction preferences</strong>. Model rules override individual defaults for the <strong>source</strong> chat. In <strong>Chat Settings → Compaction for this model</strong>, check a field to override it in the current conversation. Uncheck it to inherit. Switching models restores the overrides for that connection and model.</p>
+<p>For example, to compact at 75% on one Ollama deployment, add this rule to the <code>rules</code> array. Replace the example capacity with the actual deployment limit.</p>
+<pre><code class="language-json">{
+  &quot;rules&quot;: [
+    {
+      &quot;provider&quot;: &quot;OLLAMA&quot;,
+      &quot;connection&quot;: &quot;Local&quot;,
+      &quot;modelPattern&quot;: &quot;qwen.*&quot;,
+      &quot;tokenLimits&quot;: { &quot;contextWindow&quot;: 65536 },
+      &quot;compaction&quot;: {
+        &quot;automatic&quot;: true,
+        &quot;thresholdPercent&quot;: 75,
+        &quot;strategy&quot;: &quot;PORTABLE&quot;,
+        &quot;keepRecentTurns&quot;: 1
+      }
+    }
+  ]
+}
+</code></pre>
+<p>The plugin uses the smaller applicable input and context limits. An output limit alone leaves capacity unknown. For Ollama, the CHAT preset's <code>options.num_ctx</code> takes precedence over the <a href="https://docs.ollama.com/api/ps">running model's context</a>. A lower configured ceiling still applies. A cold model may need one request before it appears. The plugin also checks Gemini and Anthropic model metadata. Bundled limits for selected <a href="https://developers.openai.com/api/docs/models/gpt-4.1">GPT-4.1</a>, <a href="https://developers.openai.com/api/docs/models/gpt-4o">GPT-4o</a>, <a href="https://developers.openai.com/api/docs/models/gpt-5">GPT-5</a>, <a href="https://developers.openai.com/api/docs/models/gpt-5.2">GPT-5.2</a>, <a href="https://developers.openai.com/api/docs/models/gpt-5.4">GPT-5.4</a> and <a href="https://developers.openai.com/api/docs/models/gpt-5.5">GPT-5.5</a> IDs are scoped to the OpenAI API domain. Set limits explicitly on compatible gateways.</p>
+<ul>
+<li><strong>Portable</strong> asks the selected model for an editable text handoff. The default uses the current model and preserves exact evidence, constraints and unfinished work. Oversized histories are summarized chronologically in multiple requests. A custom model or prompt selects Portable in Auto mode. Select a named, enabled Compaction template applicable to the source model. A missing reference stops compaction.</li>
+<li><strong>Native</strong> requires a supported deployment and the default model and prompt. <a href="https://developers.openai.com/api/docs/guides/compaction">OpenAI Responses</a> returns an encrypted window. <a href="https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand">Anthropic</a> returns a signed summary. Native continuations retain a local copy of earlier content even after the source chat is deleted. Switching deployments can restore this larger history. Review the prompt before sending it to the new deployment.</li>
+<li><strong>Auto</strong> prefers available native support and uses Portable for other models or when the native request exceeds capacity. Use <code>nativeSupported</code> only to describe a verified Responses or Anthropic endpoint. Other providers use Portable.</li>
+</ul>
+<p>Compaction sends conversation content, including file context, tool arguments and results, to the summary model. It can incur charges. Check the destination before approving a different connection. To revoke approvals, use <strong>Compaction preferences</strong>. Set <code>images</code> to false on a text-only summary model to send image names with an omission notice.</p>
+<p>Use <strong>Test compaction</strong> to preview an editable sample before sending it. Inspect the handoff for accuracy. No tools run during summarization. The sample stays out of chat history. A short sample may already be smaller than its summary.</p>
+<p>If compaction fails, retry, stop or send once without compaction. Reduce the number of retained turns or the size of pending context if they alone fill the window. A context error or empty response offers a manual retry. An empty response can have other causes, so also check provider logs. The history size limit applies to both chats.</p>
+<h3 id="ollama-with-qwen-4-for-chat-and-granite-42-for-compaction">Ollama with Qwen 4 for chat and Granite 4.2 for compaction</h3>
+<p>Select <code>Local/qwen4</code> as your chat model. This rule sends the conversation to <code>granite4.2:3b</code> on the same Ollama connection to generate the handoff. Qwen 4 then continues the chat with its usual reasoning settings.</p>
+<pre><code class="language-json">{
+  &quot;rules&quot;: [
+    {
+      &quot;provider&quot;: &quot;OLLAMA&quot;,
+      &quot;connection&quot;: &quot;Local&quot;,
+      &quot;model&quot;: &quot;qwen4&quot;,
+      &quot;compaction&quot;: {
+        &quot;strategy&quot;: &quot;PORTABLE&quot;,
+        &quot;model&quot;: &quot;Local/granite4.2:3b&quot;
+      }
+    }
+  ]
+}
+</code></pre>
+<p>Use the exact model tags shown in Eclipse. If Qwen appears as <code>qwen4:latest</code>, change the outer <code>model</code> selector to <code>qwen4:latest</code>. Keep <code>compaction.model</code> set to <code>Local/granite4.2:3b</code>. If your connection has a different name, replace <code>Local</code> in both fields.</p>
+<p>The plugin sends <code>&quot;think&quot;: false</code> automatically on Ollama compaction requests.</p>
 <h2 id="field-reference">Field reference</h2>
 <p>Use a JSON object containing a <code>rules</code> array. An empty array or blank editor resets the user layer. There is no version field. Unknown fields, explicit nulls and incorrect types are invalid. All rule fields except <code>provider</code> are optional.</p>
 <table>
@@ -444,6 +492,26 @@ td, code { overflow-wrap: anywhere; }
 <tr>
 <td><code>tokenLimits.contextWindow</code>, <code>tokenLimits.input</code>, <code>tokenLimits.output</code></td>
 <td>Positive integers up to 2,147,483,647 tokens for combined capacity, input and output respectively. Omission inherits the previous value or leaves it unknown</td>
+</tr>
+<tr>
+<td><code>compaction.automatic</code>, <code>compaction.thresholdPercent</code></td>
+<td>Boolean and integer from 1 through 100. Defaults are true and 80</td>
+</tr>
+<tr>
+<td><code>compaction.strategy</code></td>
+<td><code>AUTO</code>, <code>PORTABLE</code> or <code>NATIVE</code></td>
+</tr>
+<tr>
+<td><code>compaction.model</code>, <code>compaction.prompt</code></td>
+<td>Summary model in <code>connection/model</code> form and enabled Compaction template name</td>
+</tr>
+<tr>
+<td><code>compaction.keepRecentTurns</code></td>
+<td>Nonnegative integer, default 0. The active request and latest tool batch are protected separately</td>
+</tr>
+<tr>
+<td><code>compaction.nativeSupported</code>, <code>compaction.images</code></td>
+<td>Boolean capability overrides for native compaction and portable image input</td>
 </tr>
 </tbody>
 </table>

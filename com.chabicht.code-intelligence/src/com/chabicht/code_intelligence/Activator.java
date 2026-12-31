@@ -142,20 +142,35 @@ public class Activator extends AbstractUIPlugin {
 		writeFileAsync(PROMPT_TEMPLATES_FILE, promptTemplates);
 	}
 
-	public List<ChatHistoryEntry> loadChatHistory() {
+	public synchronized List<ChatHistoryEntry> loadChatHistory() {
 		TypeToken<List<ChatHistoryEntry>> typeToken = new TypeToken<List<ChatHistoryEntry>>() {
 		};
 		List<ChatHistoryEntry> history = readFile(CHAT_HISTORY_FILE, typeToken);
 		return history != null ? history : new ArrayList<>();
 	}
 
-	public void saveChatHistory(List<ChatHistoryEntry> history) {
+	public synchronized void saveChatHistory(List<ChatHistoryEntry> history) {
 		// Limit the size of the history if preference is set.
 		int limit = getPreferenceStore().getInt(PreferenceConstants.CHAT_HISTORY_SIZE_LIMIT);
 		if (limit > 0 && history.size() > limit) {
 			history = history.subList(0, limit);
 		}
-		writeFileAsync(CHAT_HISTORY_FILE, history);
+		// Serialize the read/modify/write cycle, including caption callbacks and continuations.
+		try {
+			var directory = getConfigLocationAsFile().toPath();
+			var temp = java.nio.file.Files.createTempFile(directory, "history-", ".tmp");
+			try {
+				try (var writer = java.nio.file.Files.newBufferedWriter(temp)) {
+					createGson().toJson(history, writer);
+				}
+				java.nio.file.Files.move(temp, directory.resolve(CHAT_HISTORY_FILE),
+						java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+			} finally {
+				java.nio.file.Files.deleteIfExists(temp);
+			}
+		} catch (IOException e) {
+			throw new java.io.UncheckedIOException("Could not save chat history", e);
+		}
 	}
 	
 	static interface IFileReadCallback<T> {
@@ -213,7 +228,18 @@ public class Activator extends AbstractUIPlugin {
 		});
 	}
 	
-	public void addOrUpdateChatHistory(ChatConversation conversation) {
+	public synchronized void saveContinuation(ChatConversation original, ChatConversation next) {
+		var history = new ArrayList<>(loadChatHistory());
+		if (original.getConversationId() == null) original.setConversationId(UUID.randomUUID());
+		next.setSourceConversationId(original.getConversationId());
+		history.removeIf(entry -> entry.getConversation() != null
+				&& original.getConversationId().equals(entry.getConversation().getConversationId()));
+		history.add(0, new ChatHistoryEntry(original));
+		history.add(0, new ChatHistoryEntry(next));
+		saveChatHistory(history);
+	}
+
+	public synchronized void addOrUpdateChatHistory(ChatConversation conversation) {
 		if (conversation == null) {
 			return;
 		}

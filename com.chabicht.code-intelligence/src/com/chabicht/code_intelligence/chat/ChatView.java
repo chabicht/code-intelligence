@@ -117,6 +117,11 @@ import org.eclipse.ui.texteditor.ITextEditor;
 
 import com.chabicht.code_intelligence.Activator;
 import com.chabicht.code_intelligence.Tuple;
+import com.chabicht.code_intelligence.apiclient.CompactionSettings;
+import com.chabicht.code_intelligence.apiclient.Compaction;
+import com.chabicht.code_intelligence.apiclient.CompactionRequest;
+import com.chabicht.code_intelligence.apiclient.ContextBudget;
+import com.chabicht.codeintelligence.preferences.CompactionDialog;
 import com.chabicht.code_intelligence.apiclient.AiModelConnection;
 import com.chabicht.code_intelligence.apiclient.ConnectionFactory;
 import com.chabicht.code_intelligence.chat.tools.FunctionCallSession;
@@ -151,7 +156,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 
 public class ChatView extends ViewPart {
-	private static final int MIN_UPPER_HEIGHT = 90;
+	private static final int MIN_UPPER_HEIGHT = 210;
 	private static final int MIN_LOWER_HEIGHT = 130;
 	private static final int BUTTON_SIZE = 40;
 	private static final int ATTACHMENT_COMP_HEIGHT = 30;
@@ -161,7 +166,7 @@ public class ChatView extends ViewPart {
 	private static final WritableList<MessageContext> externallyAddedContext = new WritableList<>();
 	private static final WritableList<ImageAttachment> externallyAddedImages = new WritableList<>();
 
-	private static final ExecutorService executorService = Executors.newSingleThreadExecutor();
+	private final ExecutorService executorService = Executors.newSingleThreadExecutor();
 
 	private final ChatSettings settings = new ChatSettings();
 	private final ScheduledExecutorService messageRenderExecutor = Executors.newSingleThreadScheduledExecutor();
@@ -235,7 +240,9 @@ public class ChatView extends ViewPart {
 				messageCallbackGenerations.put(message.getId(), chatSessionGeneration.get());
 			}
 			MessageRenderSnapshot snapshot = createMessageRenderSnapshot(message, true);
-			String initialHtml = buildInitialMessageHtml(snapshot);
+			String label = conversation.isHandoff(message) ? "<strong>Continuation handoff</strong><br>" : "";
+			String initialHtml = label + buildInitialMessageHtml(snapshot);
+			var owner = conversation;
 			Display display = Display.getDefault();
 			if (display == null || display.isDisposed()) {
 				return;
@@ -244,6 +251,7 @@ public class ChatView extends ViewPart {
 				if (chat == null || chat.isDisposed()) {
 					return;
 				}
+				if (owner != conversation) return;
 				chat.addMessage(snapshot.getId(), snapshot.getRole().name().toLowerCase(), initialHtml, updating);
 			});
 		}
@@ -635,6 +643,18 @@ public class ChatView extends ViewPart {
 
 									if (!hasExecutedToolCalls) {
 										chat.markMessageFinished(message.getId());
+										boolean overflow = Boolean.TRUE.equals(message.getMetadata("context_overflow"));
+										if (overflow || StringUtils.isBlank(message.getContent())) {
+											String reason = overflow ? "The provider reported a context overflow."
+													: "The provider returned no text. Check the provider logs and context size.";
+											if (MessageDialog.openQuestion(getSite().getShell(), "Compact and retry?",
+													reason + "\nCompact the conversation and retry this request?")) {
+												callbackConversation.getMessages().remove(message);
+												displayContinuation(callbackConversation);
+												beginRequest(null, true, true);
+												return;
+											}
+										}
 										btnSend.setText("\u25B6");
 
 										if (connection == callbackConnection) {
@@ -860,7 +880,10 @@ public class ChatView extends ViewPart {
 
 		callbackSession.clearPendingChanges();
 		messageToReexecute.setMetadata("tool_execution_state", "queued");
-		runOnUiThread(() -> btnSend.setText("\u23F9"));
+		runOnUiThread(() -> {
+			compactionControls.compactButton.setEnabled(false);
+			btnSend.setText("\u23F9");
+		});
 		if (chatListener != null) {
 			chatListener.onMessageUpdated(messageToReexecute);
 		}
@@ -888,6 +911,7 @@ public class ChatView extends ViewPart {
 							applyPendingChangesAndCorrectResults(callbackSession, callbackConversation);
 						}
 						btnSend.setText("\u25B6");
+						refreshCompaction();
 					}));
 				})
 				.exceptionally(t -> {
@@ -895,6 +919,7 @@ public class ChatView extends ViewPart {
 					runOnUiThread(() -> {
 						if (isCurrentChatSession(generation, callbackConversation, callbackSession)) {
 							btnSend.setText("\u25B6");
+							refreshCompaction();
 						}
 					});
 					return null;
@@ -950,7 +975,10 @@ public class ChatView extends ViewPart {
 			return;
 		}
 
-		runOnUiThread(() -> btnSend.setText("\u23F9"));
+		runOnUiThread(() -> {
+			compactionControls.compactButton.setEnabled(false);
+			btnSend.setText("\u23F9");
+		});
 		callbackSession.executeBatchesInBackground(messagesToReexecute)
 				.thenAccept(report -> {
 					if (!isCurrentChatSession(generation, callbackConversation, callbackSession)) {
@@ -984,6 +1012,7 @@ public class ChatView extends ViewPart {
 									Log.logInfo("Re-execution finished, but no pending changes were generated.");
 								}
 								btnSend.setText("\u25B6");
+								refreshCompaction();
 							}));
 				})
 				.exceptionally(t -> {
@@ -991,6 +1020,7 @@ public class ChatView extends ViewPart {
 					runOnUiThread(() -> {
 						if (isCurrentChatSession(generation, callbackConversation, callbackSession)) {
 							btnSend.setText("\u25B6");
+							refreshCompaction();
 						}
 					});
 					return null;
@@ -1014,7 +1044,7 @@ public class ChatView extends ViewPart {
 			connectionToUse.abortChat();
 		}
 
-		connectionToUse.chat(conversationToContinue, settings.getMaxResponseTokens());
+		beginRequest(null, true, false);
 	}
 
 	private void logDebugBatchQueuedInView(ChatMessage message) {
@@ -1075,16 +1105,19 @@ public class ChatView extends ViewPart {
 	}
 
 	private void addConversationToHistory() {
-		addCaptionForConversationInBackgroundAndAddToHistory();
+		btnSettings.setEnabled(true);
+		btnSend.setToolTipText("Send message (Ctrl + Enter)");
+		refreshCompaction();
+		addCaptionForConversationInBackgroundAndAddToHistory(conversation);
 	}
 
-	private void addCaptionForConversationInBackgroundAndAddToHistory() {
+	private void addCaptionForConversationInBackgroundAndAddToHistory(ChatConversation conversation) {
 		if (StringUtils.isBlank(conversation.getCaption())) {
 			executorService.submit(() -> { // Use a thread pool
 				try {
 					String combinedMessages = conversation.getMessages().stream().map(ChatMessage::getContent)
 							.collect(Collectors.joining("\n"));
-					String localCaption = buildLocalCaptionFallback(combinedMessages);
+					String localCaption = buildLocalCaptionFallback(conversation, combinedMessages);
 					if (localCaption != null) {
 						conversation.setCaption(localCaption);
 						Activator.getDefault().addOrUpdateChatHistory(conversation);
@@ -1115,7 +1148,7 @@ public class ChatView extends ViewPart {
 		}
 	}
 
-	private String buildLocalCaptionFallback(String combinedMessages) {
+	private String buildLocalCaptionFallback(ChatConversation conversation, String combinedMessages) {
 		if (StringUtils.isNotBlank(combinedMessages)) {
 			return null;
 		}
@@ -1172,7 +1205,7 @@ public class ChatView extends ViewPart {
 		upperComposite.setLayout(gl_upperComposite);
 
 		chat = new ChatComponent(upperComposite, SWT.BORDER);
-		chat.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 1, 3));
+		chat.setLayoutData(new GridData(SWT.FILL, SWT.FILL, true, true, 1, 4));
 
 		Button btnClear = new Button(upperComposite, SWT.NONE);
 		btnClear.addSelectionListener(new SelectionAdapter() {
@@ -1203,7 +1236,7 @@ public class ChatView extends ViewPart {
 							c.setConversationId(null);
 							c.setCaption(null);
 						}
-						updateSystemPrompt(c);
+						if (c.getSourceConversationId() == null && updateSystemPrompt(c)) Compaction.invalidateReplay(c);
 						replaceChat(c);
 					}
 				}
@@ -1233,6 +1266,9 @@ public class ChatView extends ViewPart {
 		btnCopyAll.setImage(copyImage);
 		btnCopyAll.setFont(smallButtonSymbolFont);
 		addCopyOptionsMenu(btnCopyAll);
+		compactionControls = new CompactionControls(upperComposite, ThemeUtil.isDarkTheme(), BUTTON_SIZE, () -> {
+			if (!isChatFlowBusy()) beginRequest(null, false, true);
+		});
 
 		// --- Sash ---
 		final Sash sash = new Sash(outer, SWT.HORIZONTAL);
@@ -1279,9 +1315,14 @@ public class ChatView extends ViewPart {
 			@Override
 			public void widgetSelected(SelectionEvent e) {
 				ChatSettingsDialog dlg = new ChatSettingsDialog(Display.getCurrent().getActiveShell(), settings);
+				dlg.compactionOverrides.putAll(conversation.getCompactionOverrides());
 				if (dlg.open() == Dialog.OK) {
 					try {
 						BeanUtils.copyProperties(settings, dlg.getSettings());
+						conversation.getCompactionOverrides().clear();
+						conversation.getCompactionOverrides().putAll(dlg.compactionOverrides);
+						if (conversation.getConversationId() != null) Activator.getDefault().addOrUpdateChatHistory(conversation);
+						refreshCompaction();
 						// Save tool profile to preferences
 						Activator.getDefault().getPreferenceStore().setValue(PreferenceConstants.CHAT_TOOL_PROFILE,
 								settings.getToolProfile().name());
@@ -1383,6 +1424,12 @@ public class ChatView extends ViewPart {
 
 		conversation = createNewChatConversation();
 		conversation.addListener(chatListener);
+		refreshCompaction();
+		Runnable refresh = this::refreshCompaction;
+		tvUserInput.getTextWidget().addModifyListener(e -> {
+			Display.getCurrent().timerExec(-1, refresh);
+			Display.getCurrent().timerExec(350, refresh);
+		});
 
 		// Initial layout trigger after controls are created
 		Display.getCurrent().asyncExec(() -> {
@@ -1749,7 +1796,10 @@ public class ChatView extends ViewPart {
 	private void initListeners() {
 		Activator.getDefault().addPropertyChangeListener("configuration", e -> {
 			// Reset settings, e.g. the chat model.
+			if (disposed) return;
+			if (compactionJob != null) stopCompaction();
 			init();
+			refreshCompaction();
 		});
 
 		settings.addPropertyChangeListener("promptTemplate", e -> {
@@ -1767,6 +1817,8 @@ public class ChatView extends ViewPart {
 			}
 		};
 		externallyAddedContext.addListChangeListener(listChangeListener);
+		externallyAddedContext.addListChangeListener(e -> refreshCompaction());
+		externallyAddedImages.addListChangeListener(e -> refreshCompaction());
 
 		IListChangeListener<? super ImageAttachment> imageListChangeListener = e -> {
 			for (ListDiffEntry<? extends ImageAttachment> diff : e.diff.getDifferences()) {
@@ -1836,7 +1888,8 @@ public class ChatView extends ViewPart {
 		ChatConversation chatToUpdate = conversation;
 		boolean changed = updateSystemPrompt(chatToUpdate);
 		if (changed) {
-			replaceChat(conversation);
+			Compaction.invalidateReplay(conversation);
+			displayContinuation(conversation);
 		}
 	}
 
@@ -1919,12 +1972,208 @@ public class ChatView extends ViewPart {
 		}
 	}
 
+	private final ExecutorService compactionWorker = Executors.newSingleThreadExecutor();
+	private java.util.concurrent.Future<?> compactionJob;
+	private CompactionControls compactionControls;
+	private volatile long meterVersion;
+
+	private void refreshCompaction() {
+		if (disposed || compactionControls == null || compactionControls.compactButton.isDisposed()
+				|| conversation == null) return;
+		long version = ++meterVersion;
+		compactionControls.compactButton.setEnabled(false);
+		if (isChatFlowBusy()) return;
+		try {
+			var source = ConnectionFactory.forChat(settings.getModel());
+			var config = CompactionSettings.resolve(source, conversation);
+			compactionControls.compactButton.setEnabled(Compaction.eligible(conversation, config.keepRecentTurns()));
+			ChatMessage draft = new ChatMessage(Role.USER, userInput.get());
+			draft.getContext().addAll(externallyAddedContext);
+			draft.getImageAttachments().addAll(externallyAddedImages);
+			var snapshot = new ChatConversation();
+			snapshot.getMessages().addAll(conversation.getMessages());
+			snapshot.getOptions().put(TOOLS_ENABLED, settings.isToolsEnabled());
+			snapshot.getOptions().put(TOOL_PROFILE, settings.getToolProfile());
+			for (var m : snapshot.getMessages()) if (conversation.isHandoff(m)) snapshot.setHandoff(m);
+			snapshot.setNativeWindow(conversation.getNativeWindow(), conversation.getOriginalPrefix());
+			snapshot.setDeployment(conversation.getDeployment());
+			compactionWorker.submit(() -> {
+				try {
+					if (version != meterVersion) return;
+					var view = snapshot;
+					if (snapshot.getNativeWindow() != null && !source.deployment().equals(snapshot.getDeployment())) {
+						view = Compaction.copy(snapshot);
+						Compaction.prepare(view, source);
+					}
+					var budget = ContextBudget.resolve(source, true);
+					int tokens = Compaction.estimateWithPending(source, view, hasMessagePayload(draft) ? draft : null);
+					runOnUiThread(() -> {
+						if (disposed || version != meterVersion) return;
+						compactionControls.update(config, budget, tokens);
+					});
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				} catch (RuntimeException e) {
+					runOnUiThread(() -> { if (!disposed && version == meterVersion) compactionControls.unknownBudget(e); });
+				}
+			});
+		} catch (RuntimeException e) {
+			compactionControls.unknownBudget(e);
+		}
+	}
+
+	private void beginRequest(ChatMessage pending, boolean active, boolean force) {
+		AiModelConnection model = active ? connection : ConnectionFactory.forChat(settings.getModel());
+		var request = new CompactionRequest(model, pending, active);
+		var original = conversation;
+		var session = functionCallSession;
+		long generation = chatSessionGeneration.incrementAndGet();
+		var config = CompactionSettings.resolve(model, original);
+		meterVersion++;
+		compactionControls.compactButton.setEnabled(false);
+		btnSettings.setEnabled(false);
+		btnSend.setText("\u23F9");
+		var display = btnSend.getDisplay();
+		compactionJob = compactionWorker.submit(() -> {
+			try {
+				var plan = request.plan(original, config, force);
+				var target = plan.target();
+				boolean[] allowed = { true };
+				if (plan.expanded() || target != model) {
+					display.syncExec(() -> {
+						allowed[0] = isCurrentChatSession(generation, original, session)
+								&& (!plan.expanded() || MessageDialog.openQuestion(getSite().getShell(), "Switch model",
+										"Native context belongs to a different deployment. Restore the locally saved history for "
+										+ model.id() + (plan.over() ? " and compact it to fit?" : "?")))
+								&& CompactionDialog.approve(getSite().getShell(), model, target,
+										Compaction.containsImages(plan.staged()));
+					});
+				}
+				if (!allowed[0]) {
+					runOnUiThread(() -> { if (isCurrentChatSession(generation, original, session)) stopCompaction(); });
+					return;
+				}
+				var result = request.execute(plan, status -> runOnUiThread(() -> {
+					if (isCurrentChatSession(generation, original, session)) {
+						btnSend.setToolTipText(status + " • Click to cancel");
+						getViewSite().getActionBars().getStatusLineManager().setMessage(status);
+					}
+				}));
+				runOnUiThread(() -> {
+					if (!isCurrentChatSession(generation, original, session)) return;
+					try {
+						if (plan.compact()) Activator.getDefault().saveContinuation(original, result);
+					} catch (RuntimeException e) {
+						compactionFailed(e, pending, active, force, model, request);
+						return;
+					}
+					if (result != original) displayContinuation(result);
+					if (request.manual()) stopCompaction();
+					else request.resume(() -> dispatch(model, pending));
+				});
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			} catch (Exception e) {
+				runOnUiThread(() -> {
+					if (isCurrentChatSession(generation, original, session)) compactionFailed(e, pending, active, force, model, request);
+				});
+			}
+		});
+	}
+
+	private void compactionFailed(Exception e, ChatMessage pending, boolean active, boolean force,
+			AiModelConnection model, CompactionRequest request) {
+		String reason = StringUtils.defaultIfBlank(e.getMessage(), "Malformed provider response. Check the model configuration.");
+		if (request.manual()) {
+			stopCompaction();
+			MessageDialog.openError(getSite().getShell(), "Could not compact conversation", reason);
+			return;
+		}
+		int choice = new MessageDialog(getSite().getShell(), "Could not compact conversation", null, reason,
+				MessageDialog.WARNING, new String[] { "Retry", "Send once without compaction", "Stop" }, 2).open();
+		if (choice == 0) beginRequest(pending, active, force);
+		else if (choice == 1) request.resume(() -> dispatch(model, pending));
+		else stopCompaction();
+	}
+
+	private void displayContinuation(ChatConversation next) {
+		conversation.removeListener(chatListener);
+		chatListener.clearMessageRenderQueue();
+		messageCallbackGenerations.clear();
+		conversation = next;
+		conversation.addListener(chatListener);
+		chat.clearMessages();
+		for (var message : next.getMessages()) next.notifyMessageAdded(message, false);
+	}
+
+	private void dispatch(AiModelConnection model, ChatMessage pending) {
+		compactionJob = null;
+		getViewSite().getActionBars().getStatusLineManager().setMessage(null);
+		btnSend.setToolTipText("Stop response");
+		if (Compaction.prepare(conversation, model)) displayContinuation(conversation);
+		connection = model;
+		if (pending != null) {
+			externallyAddedContext.removeAll(pending.getContext());
+			externallyAddedImages.removeAll(pending.getImageAttachments());
+			if (userInput.get().equals(pending.getContent())) userInput.set("");
+			conversation.addMessage(pending, true);
+		}
+		try {
+			model.chat(conversation, settings.getMaxResponseTokens());
+		} catch (RuntimeException e) {
+			stopCompaction();
+			MessageDialog.openError(getSite().getShell(), "Chat request failed", e.getMessage());
+		}
+	}
+
+	private void stopCompaction() {
+		chatSessionGeneration.incrementAndGet();
+		if (compactionJob != null) compactionJob.cancel(true);
+		compactionJob = null;
+		connection = null;
+		btnSettings.setEnabled(true);
+		btnSend.setText("\u25B6");
+		btnSend.setToolTipText("Send message (Ctrl + Enter)");
+		getViewSite().getActionBars().getStatusLineManager().setMessage(null);
+		refreshCompaction();
+	}
+
+	private void editHandoff(ChatMessage message) {
+		var dialog = new org.eclipse.jface.dialogs.InputDialog(getSite().getShell(), "Edit continuation handoff",
+				"Changes apply to future requests. Later messages and the draft are preserved.", message.getContent(),
+				value -> value.isBlank() ? "The handoff cannot be empty." : null) {
+			@Override
+			protected int getInputTextStyle() { return SWT.MULTI | SWT.WRAP | SWT.BORDER | SWT.V_SCROLL; }
+
+			@Override
+			protected Control createDialogArea(Composite parent) {
+				var area = super.createDialogArea(parent);
+				var data = new GridData(SWT.FILL, SWT.FILL, true, true);
+				data.widthHint = 620;
+				data.heightHint = 330;
+				getText().setLayoutData(data);
+				return area;
+			}
+		};
+		if (dialog.open() == Dialog.OK) {
+			message.setContent(dialog.getValue());
+			Compaction.invalidateReplay(conversation);
+			displayContinuation(conversation);
+			Activator.getDefault().addOrUpdateChatHistory(conversation);
+			refreshCompaction();
+		}
+	}
+
 	private boolean isChatFlowBusy() {
-		return (connection != null && connection.isChatPending())
+		return compactionJob != null || connection != null
 				|| (functionCallSession != null && functionCallSession.isToolExecutionRunning());
 	}
 
 	private void sendMessageOrAbortChat() {
+		if (compactionJob != null) {
+			stopCompaction();
+			return;
+		}
 		if (isChatFlowBusy()) {
 			boolean toolExecutionWasRunning = functionCallSession != null && functionCallSession.isToolExecutionRunning();
 			abortChat();
@@ -1957,26 +2206,13 @@ public class ChatView extends ViewPart {
 			return;
 		}
 
-		if (connection == null) {
-			connection = ConnectionFactory.forChat(settings.getModel());
-		}
-
-		externallyAddedContext.clear();
-		externallyAddedImages.clear();
-
 		conversation.getOptions().put(REASONING_ENABLED, settings.isReasoningSupportedAndEnabled());
 		conversation.getOptions().put(REASONING_BUDGET_TOKENS, settings.getReasoningTokens());
 		conversation.getOptions().put(REASONING_EFFORT, settings.getEffectiveReasoningEffort());
 		conversation.getOptions().put(TOOLS_ENABLED, settings.isToolsEnabled());
 		conversation.getOptions().put(TOOL_PROFILE, settings.getToolProfile());
 
-		chatSessionGeneration.incrementAndGet();
-		conversation.addMessage(chatMessage, true);
-		connection.chat(conversation, settings.getMaxResponseTokens());
-		userInput.set("");
-
-		// Set text to "⏹️"
-		btnSend.setText("\u23F9");
+		beginRequest(chatMessage, false, false);
 	}
 
 	private boolean hasMessagePayload(ChatMessage chatMessage) {
@@ -2038,9 +2274,8 @@ public class ChatView extends ViewPart {
 			btnSend.setText("\u25B6");
 		});
 
-		addConversationToHistory();
-
 		connection = null;
+		addConversationToHistory();
 	}
 
 	public void editChat(String messageUuidString) {
@@ -2051,6 +2286,13 @@ public class ChatView extends ViewPart {
 			}
 
 			UUID messageUuid = UUID.fromString(messageUuidString);
+			for (var message : conversation.getMessages()) {
+				if (messageUuid.equals(message.getId()) && conversation.isHandoff(message)) {
+					if (conversation.getNativeWindow() == null) editHandoff(message);
+					return;
+				}
+			}
+			Compaction.invalidateReplay(conversation);
 			getExternallyAddedContext().clear();
 			getExternallyAddedImages().clear();
 
@@ -2143,6 +2385,8 @@ public class ChatView extends ViewPart {
 	}
 
 	private void clearChatInternal(ChatConversation replacement) {
+		if (compactionJob != null) stopCompaction();
+		btnSettings.setEnabled(true);
 		chatSessionGeneration.incrementAndGet();
 
 		if (connection != null) {
@@ -2159,11 +2403,16 @@ public class ChatView extends ViewPart {
 		messageCallbackGenerations.clear();
 		chat.reset();
 		userInput.set("");
+		refreshCompaction();
 
 		if (!replacement.getMessages().isEmpty()) {
 			ProgressAdapter listener = new ProgressAdapter() {
 				@Override
 				public void completed(ProgressEvent event) {
+					if (conversation != replacement) {
+						chat.removeProgressListener(this);
+						return;
+					}
 					List<ChatMessage> messages = new ArrayList<>(replacement.getMessages());
 					messages.forEach(m -> conversation.notifyMessageAdded(m, false));
 					chat.removeProgressListener(this);
@@ -2179,10 +2428,6 @@ public class ChatView extends ViewPart {
 
 	private void replaceChat(ChatConversation replacement) {
 		clearChatInternal(replacement);
-
-		conversation.getOptions().clear();
-		conversation.getOptions().putAll(replacement.getOptions());
-		conversation.setConversationId(replacement.getConversationId());
 
 		// Sync current settings into loaded conversation (for backward compatibility
 		// with conversations saved before new options were added)
@@ -2582,6 +2827,7 @@ public class ChatView extends ViewPart {
 	@Override
 	public void dispose() {
 		disposed = true;
+		compactionWorker.shutdownNow();
 		chatSessionGeneration.incrementAndGet();
 
 		if (connection != null) {

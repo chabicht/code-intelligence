@@ -40,8 +40,8 @@ public class ChatMessageToolCallMarkdownTest {
 
 		String markdown = message.getToolCallDetailsAsMarkdown();
 
-		assertTrue(markdown.contains("## Tool Call 1/2 read_file_content"));
-		assertTrue(markdown.contains("## Tool Call 2/2 apply_patch"));
+		assertTrue(markdown.contains("> ## 🛠️ Tool Call 1/2 read_file_content"));
+		assertTrue(markdown.contains("> ## 🛠️ Tool Call 2/2 apply_patch"));
 		assertTrue(markdown.contains("**file_name:** Example.java"));
 		assertTrue(markdown.contains("**status:** Success"));
 		assertTrue(markdown.contains("**patch:**"));
@@ -66,7 +66,7 @@ public class ChatMessageToolCallMarkdownTest {
 
 		String markdown = message.getToolCallDetailsAsMarkdown();
 
-		assertTrue(markdown.contains("## Tool Call read_file_content"));
+		assertTrue(markdown.contains("> ## 🛠️ Tool Call read_file_content"));
 		assertTrue(markdown.contains("**file_name:** Legacy.java"));
 		assertTrue(markdown.contains("**status:** Success"));
 		assertFalse(markdown.contains("1/1"));

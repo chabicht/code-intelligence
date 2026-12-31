@@ -130,6 +130,15 @@ class ModelDefinitionsTest {
 		var xai = limits.resolve(XAI, "Research", null, "grok-example");
 		assertEquals(4096, xai.output());
 		assertEquals(ReasoningControlMode.NONE, xai.mode());
+		var localChat = example(examples, "Conversation compaction").resolve(OLLAMA, "Local", null, "qwen4");
+		assertEquals(65536, localChat.contextWindow());
+		assertEquals(75, localChat.compaction().thresholdPercent());
+		assertEquals(CompactionSettings.Strategy.PORTABLE, localChat.compaction().strategy());
+		var qwen = example(examples, "Ollama with Qwen 4 for chat and Granite 4.2 for compaction")
+				.resolve(OLLAMA, "Local", null, "qwen4");
+		assertEquals("Local/granite4.2:3b", qwen.compaction().model());
+		assertEquals(CompactionSettings.Strategy.PORTABLE, qwen.compaction().strategy());
+		assertEquals(HIGH, qwen.normalize(HIGH));
 		assertTrue(examples.isEmpty(), "Untested examples " + examples.keySet());
 	}
 

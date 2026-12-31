@@ -189,7 +189,7 @@ public class OpenAiApiClient extends AbstractApiClient implements IAiApiClient {
 	 *                  null)
 	 */
 	@Override
-	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+	JsonObject chatRequest(String modelName, ChatConversation chat, int maxResponseTokens) {
 		JsonArray messagesJson = buildMessagesJson(chat);
 
 		// Create the JSON request object.
@@ -217,6 +217,12 @@ public class OpenAiApiClient extends AbstractApiClient implements IAiApiClient {
 			}
 		}
 		req.add("messages", messagesJson);
+		return req;
+	}
+
+	@Override
+	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+		JsonObject req = chatRequest(modelName, chat, maxResponseTokens);
 
 		// Add a new (empty) assistant message to the conversation.
 		// This is the message that will be updated as new text is streamed in.
@@ -316,8 +322,10 @@ public class OpenAiApiClient extends AbstractApiClient implements IAiApiClient {
 						}
 					});
 				} else {
+					String failureBody = response.body().collect(Collectors.joining("\n"));
+					recordContextOverflow(assistantMessage, failureBody);
 					Activator.logError("Streaming chat failed with status: " + response.statusCode() + "\n"
-							+ response.body().collect(Collectors.joining("\n")), null);
+							+ failureBody, null);
 				}
 			} finally {
 				// Check if any tool calls are still pending finalization

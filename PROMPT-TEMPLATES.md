@@ -1,10 +1,19 @@
 # Prompt Templates
 
-There are basically two use cases for custom prompts:
+Custom prompts support three tasks.
 - Customized completion instructions, e.g. to optimize the prompt for a specific model or prompting technique like Fill-in-the-Middle (FIM).
 - Custom system prompts for the chat.
+- Continuation handoffs for conversation compaction.
 
-Prompts are parsed using the [jmustache](https://github.com/samskivert/jmustache) library, so they use [Mustache](http://mustache.github.io/mustache.5.html) syntax.
+Instruction prompts are parsed using the [jmustache](https://github.com/samskivert/jmustache) library, so they use [Mustache](http://mustache.github.io/mustache.5.html) syntax.
+
+## Compaction prompts
+
+Create a template of type **Compaction** and click **Reset to default** to start from the built-in handoff. Give it a unique name, enable it and choose the connection and model it applies to, or leave them unrestricted. The match uses the source chat. The template is sent literally with each chronological excerpt. No Mustache variables are needed.
+
+Ask the model to preserve constraints, exact names, errors, failed attempts and outstanding work. Distinguish verified results from hypotheses and user instructions from suggestions. The plugin supplies the previous handoff when it needs multiple passes. It keeps the system prompt separate and omits private reasoning.
+
+Use **Test compaction** to try unsaved prompt text against an editable sample. Preview the destination and instructions before running the test. Save the template and select it in **Compaction preferences**, a [model rule](MODEL_DEFINITIONS.md#conversation-compaction) or **Chat Settings**. A custom prompt uses Portable in Auto mode. A disabled or missing template causes an error.
 
 ## Instruction Prompts (Completions)
 

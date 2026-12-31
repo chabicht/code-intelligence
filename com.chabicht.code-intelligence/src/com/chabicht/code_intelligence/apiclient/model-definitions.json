@@ -2,6 +2,81 @@
   "rules": [
     {
       "provider": "OPENAI",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-4o(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "tokenLimits": {
+        "contextWindow": 128000
+      }
+    },
+    {
+      "provider": "OPENAI",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-4\\.1(?:-mini|-nano)?(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "tokenLimits": {
+        "contextWindow": 1047576
+      }
+    },
+    {
+      "provider": "OPENAI",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-5(?:\\.2)?(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "tokenLimits": {
+        "contextWindow": 400000
+      }
+    },
+    {
+      "provider": "OPENAI",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-5\\.[45](?:-\\d{4}-\\d{2}-\\d{2})?",
+      "tokenLimits": {
+        "contextWindow": 1050000
+      }
+    },
+    {
+      "provider": "OPENAI_RESPONSES",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-4o(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "tokenLimits": {
+        "contextWindow": 128000
+      }
+    },
+    {
+      "provider": "OPENAI_RESPONSES",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-4\\.1(?:-mini|-nano)?(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "tokenLimits": {
+        "contextWindow": 1047576
+      }
+    },
+    {
+      "provider": "OPENAI_RESPONSES",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-5(?:\\.2)?(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "tokenLimits": {
+        "contextWindow": 400000
+      }
+    },
+    {
+      "provider": "OPENAI_RESPONSES",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-5\\.[45](?:-\\d{4}-\\d{2}-\\d{2})?",
+      "tokenLimits": {
+        "contextWindow": 1050000
+      },
+      "compaction": {
+        "nativeSupported": true
+      }
+    },
+    {
+      "provider": "OPENAI_RESPONSES",
+      "endpointDomain": "api.openai.com",
+      "modelPattern": "gpt-5\\.2(?:-\\d{4}-\\d{2}-\\d{2})?",
+      "compaction": {
+        "nativeSupported": true
+      }
+    },
+    {
+      "provider": "OPENAI",
       "reasoning": { "mode": "EFFORT", "efforts": ["none", "minimal", "low", "medium", "high", "xhigh", "max"] }
     },
     {

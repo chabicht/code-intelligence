@@ -30,6 +30,7 @@ import org.eclipse.ui.IWorkbenchPreferencePage;
 import com.chabicht.code_intelligence.Activator;
 import com.chabicht.code_intelligence.apiclient.AiApiConnection;
 import com.chabicht.code_intelligence.apiclient.AiModel;
+import com.chabicht.code_intelligence.apiclient.CompactionSettings;
 import com.chabicht.code_intelligence.model.PromptTemplate;
 import com.chabicht.codeintelligence.preferences.setupwizard.ConnectionSetupWizard;
 
@@ -45,6 +46,7 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 	private PromptTemplateComposite promptTemplateComp;
 
 	private String modelDefinitions;
+	private CompactionSettings compaction = CompactionSettings.global();
 	private Text txtCompletionModel;
 	private Text txtCompletionMaxTokens;
 	private Text txtCompletionContextBefore;
@@ -128,6 +130,11 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 		txtChatModel = createModelField(main, "Model:");
 		txtChatMaxTokens = createNumberTextField(main, "Max. response tokens:");
 		txtChatHistorySize = createNumberTextField(main, "Max. history items:");
+
+		CompactionDialog.button(main, "Compaction preferences…", () -> {
+			var dialog = new CompactionDialog(getShell(), txtChatModel.getText(), CompactionSettings.DEFAULT, compaction, true);
+			if (dialog.open() == 0) compaction = dialog.result();
+		});
 
 		chkChatToolsEnabled = createBooleanField(main, "Enable Tools globally in Chat", null);
 		chkChatToolsApplyDeferred = createBooleanField(main,
@@ -327,6 +334,7 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 
 		IPreferenceStore store = getPreferenceStore();
 
+		store.setValue(CompactionSettings.PREFERENCE, new com.google.gson.Gson().toJson(compaction));
 		store.setValue(PreferenceConstants.MODEL_DEFINITIONS, modelDefinitions);
 		store.setValue(PreferenceConstants.COMPLETION_MODEL_NAME,
 				PreferenceValidationSupport.normalizeConfiguredModel(txtCompletionModel.getText()));
@@ -365,6 +373,7 @@ public class CodeIntelligencePreferencePage extends PreferencePage implements IW
 	protected void performDefaults() {
 		IPreferenceStore store = getPreferenceStore();
 
+		compaction = CompactionSettings.DEFAULT;
 		modelDefinitions = store.getDefaultString(PreferenceConstants.MODEL_DEFINITIONS);
 		txtCompletionModel.setText(store.getDefaultString(PreferenceConstants.COMPLETION_MODEL_NAME));
 		txtCompletionMaxTokens

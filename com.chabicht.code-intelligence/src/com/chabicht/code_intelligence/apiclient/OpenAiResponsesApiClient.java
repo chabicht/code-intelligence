@@ -158,6 +158,7 @@ public class OpenAiResponsesApiClient extends AbstractApiClient implements IAiAp
 						return;
 					}
 
+					recordContextOverflow(assistantMessage, body);
 					Activator.logError("Streaming chat failed with status: " + response.statusCode() + "\n" + body
 							+ "\n\nRequest JSON:\n" + requestBody, null);
 				}
@@ -287,6 +288,11 @@ public class OpenAiResponsesApiClient extends AbstractApiClient implements IAiAp
 		}
 	}
 
+	@Override
+	JsonObject chatRequest(String modelName, ChatConversation chat, int maxResponseTokens) {
+		return buildResponsesChatRequest(modelName, chat, maxResponseTokens, false).requestBody();
+	}
+
 	private ChatRequestBuildResult buildResponsesChatRequest(String modelName, ChatConversation chat,
 			int maxResponseTokens, boolean allowPreviousResponseId) {
 		JsonObject req = sanitizePresetForResponses(createFromPresets(PromptType.CHAT));
@@ -311,6 +317,7 @@ public class OpenAiResponsesApiClient extends AbstractApiClient implements IAiAp
 			normalizeToolDefinitionsForResponses(req);
 		}
 
+		req.remove("previous_response_id");
 		String previousResponseId = allowPreviousResponseId ? findLatestResponseId(chat) : null;
 		JsonArray input;
 		boolean usedPreviousResponseId = false;
@@ -420,8 +427,10 @@ public class OpenAiResponsesApiClient extends AbstractApiClient implements IAiAp
 	}
 
 	private JsonArray buildInputItemsForConversation(ChatConversation chat) {
-		JsonArray input = new JsonArray();
+		JsonArray input = chat.getNativeWindow() == null ? new JsonArray()
+				: JsonParser.parseString(chat.getNativeWindow()).getAsJsonArray();
 		for (ChatMessage message : chat.getMessages()) {
+			if (chat.getNativeWindow() != null && chat.isHandoff(message)) continue;
 			if (Role.SYSTEM.equals(message.getRole()) || Role.TOOL_SUMMARY.equals(message.getRole())) {
 				continue;
 			}

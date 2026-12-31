@@ -185,6 +185,11 @@ public class ChatComponent extends Composite {
 		return knownMessages.contains(messageId);
 	}
 
+	public void clearMessages() {
+		bChat.execute("document.getElementById('chat-container').replaceChildren();");
+		knownMessages.clear();
+	}
+
 	public void reset() {
 		setHtml(getHtml());
 		knownMessages.clear();
