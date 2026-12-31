@@ -2025,7 +2025,16 @@ public class ChatView extends ViewPart {
 		}
 	}
 
+	private void syncChatOptions() {
+		conversation.getOptions().put(REASONING_ENABLED, settings.isReasoningSupportedAndEnabled());
+		conversation.getOptions().put(REASONING_BUDGET_TOKENS, settings.getReasoningTokens());
+		conversation.getOptions().put(REASONING_EFFORT, settings.getEffectiveReasoningEffort());
+		conversation.getOptions().put(TOOLS_ENABLED, settings.isToolsEnabled());
+		conversation.getOptions().put(TOOL_PROFILE, settings.getToolProfile());
+	}
+
 	private void beginRequest(ChatMessage pending, boolean active, boolean force) {
+		if (!active) syncChatOptions();
 		AiModelConnection model = active ? connection : ConnectionFactory.forChat(settings.getModel());
 		var request = new CompactionRequest(model, pending, active);
 		var original = conversation;
@@ -2076,8 +2085,7 @@ public class ChatView extends ViewPart {
 						return;
 					}
 					if (result != original) displayContinuation(result);
-					if (request.manual()) stopCompaction();
-					else request.resume(() -> dispatch(model, pending));
+					request.resume(() -> dispatch(model, pending));
 				});
 			} catch (InterruptedException e) {
 				Thread.currentThread().interrupt();
@@ -2216,12 +2224,6 @@ public class ChatView extends ViewPart {
 		if (!hasMessagePayload(chatMessage)) {
 			return;
 		}
-
-		conversation.getOptions().put(REASONING_ENABLED, settings.isReasoningSupportedAndEnabled());
-		conversation.getOptions().put(REASONING_BUDGET_TOKENS, settings.getReasoningTokens());
-		conversation.getOptions().put(REASONING_EFFORT, settings.getEffectiveReasoningEffort());
-		conversation.getOptions().put(TOOLS_ENABLED, settings.isToolsEnabled());
-		conversation.getOptions().put(TOOL_PROFILE, settings.getToolProfile());
 
 		beginRequest(chatMessage, false, false);
 	}
@@ -2442,11 +2444,7 @@ public class ChatView extends ViewPart {
 
 		// Sync current settings into loaded conversation (for backward compatibility
 		// with conversations saved before new options were added)
-		conversation.getOptions().put(REASONING_ENABLED, settings.isReasoningSupportedAndEnabled());
-		conversation.getOptions().put(REASONING_BUDGET_TOKENS, settings.getReasoningTokens());
-		conversation.getOptions().put(REASONING_EFFORT, settings.getEffectiveReasoningEffort());
-		conversation.getOptions().put(TOOLS_ENABLED, settings.isToolsEnabled());
-		conversation.getOptions().put(TOOL_PROFILE, settings.getToolProfile());
+		syncChatOptions();
 	}
 
 	private ChatConversation createNewChatConversation() {

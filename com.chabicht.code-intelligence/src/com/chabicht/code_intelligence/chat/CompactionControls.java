@@ -34,7 +34,7 @@ final class CompactionControls {
 		var buttonData = new GridData(SWT.FILL, SWT.TOP, false, false);
 		buttonData.widthHint = buttonData.heightHint = buttonSize;
 		compactButton.setLayoutData(buttonData);
-		compactButton.setToolTipText("Compact conversation into a new chat");
+		compactButton.setToolTipText("Compact conversation and continue automatically in a new chat");
 		compactButton.addListener(SWT.Selection, e -> run.run());
 
 		row = new Composite(composer, SWT.NONE);
@@ -77,7 +77,7 @@ final class CompactionControls {
 	void showContext() {
 		status.setText(description == null ? "Checking context size…" : fill < 0 ? "Context size unknown" : "Context");
 		status.setToolTipText(description);
-		compactButton.setToolTipText("Compact conversation into a new chat");
+		compactButton.setToolTipText("Compact conversation and continue automatically in a new chat");
 		stack.topControl = fill < 0 ? null : contextBar;
 		contextBar.setToolTipText(description);
 		row.layout(true, true);

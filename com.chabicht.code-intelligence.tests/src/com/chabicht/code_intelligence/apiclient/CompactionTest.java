@@ -424,15 +424,45 @@ class CompactionTest {
 	}
 
 	@Test
-	void automaticAndManualRequestsResumeOnlyWhenExpected() throws Exception {
+	void manualCompactionResumesOnceWithTheHandoffAsInput() throws Exception {
+		var source = model(OLLAMA);
+		var manual = new CompactionRequest(source, null, false);
+		var plan = manual.plan(history(), CompactionSettings.DEFAULT, false);
+		assertTrue(plan.compact());
+		response = "{\"done\":true,\"message\":{\"content\":\"handoff\"}}";
+		var next = manual.execute(plan, s -> {});
+		var sends = new java.util.concurrent.atomic.AtomicInteger();
+		manual.resume(sends::incrementAndGet);
+		manual.resume(sends::incrementAndGet);
+		assertEquals(1, sends.get());
+		var replay = ((AbstractApiClient) source.getConn().getApiClient()).chatRequest("coder", next, 123);
+		var messages = replay.getAsJsonArray("messages");
+		assertEquals(2, messages.size());
+		assertEquals("user", messages.get(1).getAsJsonObject().get("role").getAsString());
+		assertEquals("handoff", messages.get(1).getAsJsonObject().get("content").getAsString());
+	}
+
+	@Test
+	void manualNativeContinuationEndsWithAUserTurn() throws Exception {
+		var source = model(ANTHROPIC);
+		response = """
+				{"stop_reason":"compaction","content":[{"type":"compaction","signature":"signed","content":"Resume"}]}
+				""";
+		var manual = new CompactionRequest(source, null, false);
+		var next = manual.execute(manual.plan(history(), CompactionSettings.DEFAULT, false), s -> {});
+		var replay = ((AbstractApiClient) source.getConn().getApiClient()).chatRequest("coder", next, 123);
+		var messages = replay.getAsJsonArray("messages");
+		assertEquals(2, messages.size());
+		assertEquals(JsonParser.parseString(next.getNativeWindow()), messages.get(0));
+		assertEquals("user", messages.get(1).getAsJsonObject().get("role").getAsString());
+	}
+
+	@Test
+	void automaticRequestsResumeOnce() throws Exception {
 		var chat = history();
 		var source = model(OLLAMA);
 		var settings = CompactionSettings.DEFAULT.overlay(new CompactionSettings(true, 10, null, null, null, null, null, null));
 		var sends = new java.util.concurrent.atomic.AtomicInteger();
-		var manual = new CompactionRequest(source, null, false);
-		assertTrue(manual.plan(chat, CompactionSettings.DEFAULT, false).compact());
-		manual.resume(sends::incrementAndGet);
-		assertEquals(0, sends.get());
 		var draft = new ChatMessage(USER, "draft");
 		var send = new CompactionRequest(source, draft, false);
 		var skip = send.plan(chat, CompactionSettings.DEFAULT, false);

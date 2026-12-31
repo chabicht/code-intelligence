@@ -7,6 +7,7 @@ import java.util.function.Consumer;
 import com.chabicht.code_intelligence.apiclient.CompactionSettings.Strategy;
 import com.chabicht.code_intelligence.model.ChatConversation;
 import com.chabicht.code_intelligence.model.ChatConversation.ChatMessage;
+import com.chabicht.code_intelligence.model.ChatConversation.Role;
 
 /** One preflight per send or completed batch. A manual run has no pending request. */
 public final class CompactionRequest {
@@ -26,7 +27,7 @@ public final class CompactionRequest {
 	}
 
 	public void resume(Runnable send) {
-		if (!manual() && resumed.compareAndSet(false, true)) send.run();
+		if (resumed.compareAndSet(false, true)) send.run();
 	}
 
 	public record Plan(ChatConversation staged, AiModelConnection target, CompactionSettings config,
@@ -49,7 +50,17 @@ public final class CompactionRequest {
 
 	public ChatConversation execute(Plan plan, Consumer<String> progress) throws IOException, InterruptedException {
 		if (!plan.compact()) return plan.staged();
-		return Compaction.run(plan.staged(), model, plan.target(), plan.config(), plan.config().instructions(model),
+		var next = Compaction.run(plan.staged(), model, plan.target(), plan.config(), plan.config().instructions(model),
 				active, pending, progress);
+		// Portable handoffs are already user turns. Native windows and retained replies can end on the assistant.
+		var messages = next.getMessages();
+		if (manual() && messages.get(messages.size() - 1).getRole() == Role.ASSISTANT) {
+			next.addMessage(new ChatMessage(Role.USER,
+					"Continue the previous task from the handoff. Ask for clarification if needed."), false);
+			int capacity = ContextBudget.resolve(model, true).capacity();
+			if (capacity > 0 && ContextBudget.estimate(model, next) >= capacity)
+				throw new IOException("The continuation exceeds the context. Retain fewer turns or use a larger model.");
+		}
+		return next;
 	}
 }

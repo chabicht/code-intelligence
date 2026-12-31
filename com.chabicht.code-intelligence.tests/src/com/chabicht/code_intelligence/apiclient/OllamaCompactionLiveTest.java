@@ -60,6 +60,6 @@ class OllamaCompactionLiveTest {
 		assertEquals(2, next.getMessages().size());
 		var resumes = new AtomicInteger();
 		request.resume(resumes::incrementAndGet);
-		assertEquals(automatic ? 1 : 0, resumes.get());
+		assertEquals(1, resumes.get());
 	}
 }

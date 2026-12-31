@@ -25,7 +25,7 @@ You can open a (for now rudimentary) chat view. Go to *Window* -> *Show View* ->
 
 ### Compacting a conversation
 
-Use **Compact conversation** beside the transcript when the chat is idle. The plugin saves the original in history and opens a new chat with a continuation handoff. Your draft, attachments and system prompt carry over. For a portable handoff, use **Edit** on the first message to correct omissions without removing later work.
+Use **Compact conversation** beside the transcript when the chat is idle. The plugin saves the original in history and opens a new chat with a continuation handoff. The chat model automatically replies to the handoff using your current system prompt. Your draft and queued attachments stay unsent. For a portable handoff, use **Edit** on the first message to correct omissions without removing later work.
 
 The [context gauge](MODEL_DEFINITIONS.md#reading-the-context-gauge) below the input estimates how much of the chat model's context window is in use. The marker shows the automatic compaction threshold (80% by default). **Context size unknown**, shown as a hatched bar in earlier builds, means the plugin lacks a capacity estimate. Hover for details. Manual compaction still works.
 

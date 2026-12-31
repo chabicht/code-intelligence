@@ -329,7 +329,7 @@ For `Google/models/gemini-example`, keep the `models/` prefix in the rule. Gemin
 
 ## Conversation compaction
 
-Use **Compact conversation** in an idle chat to save the original and start a continuation. The [context gauge](#reading-the-context-gauge) below the input helps you decide when to compact.
+Use **Compact conversation** in an idle chat to save the original and automatically resume with the chat model. Your draft and queued attachments stay unsent. If the compacted chat ends with an assistant message, the plugin adds a short request to continue. The [context gauge](#reading-the-context-gauge) below the input helps you decide when to compact.
 
 Set defaults in **Preferences → Code Intelligence → Compaction preferences**. Model rules override individual defaults for the **source** chat. In **Chat Settings → Compaction for this model**, check a field to override it in the current conversation. Uncheck it to inherit. Switching models restores the overrides for that connection and model.
 

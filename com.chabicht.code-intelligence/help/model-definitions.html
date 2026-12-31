@@ -396,7 +396,7 @@ td, code { overflow-wrap: anywhere; }
 </code></pre>
 <p>For <code>Google/models/gemini-example</code>, keep the <code>models/</code> prefix in the rule. Gemini retains its budget control. <code>Research/grok-example</code> still has no reasoning control. These entries only record capacity. To change how many tokens the plugin requests, edit <strong>Max. response tokens</strong> in the relevant Chat or Completion section of preferences.</p>
 <h2 id="conversation-compaction">Conversation compaction</h2>
-<p>Use <strong>Compact conversation</strong> in an idle chat to save the original and start a continuation. The <a href="#reading-the-context-gauge">context gauge</a> below the input helps you decide when to compact.</p>
+<p>Use <strong>Compact conversation</strong> in an idle chat to save the original and automatically resume with the chat model. Your draft and queued attachments stay unsent. If the compacted chat ends with an assistant message, the plugin adds a short request to continue. The <a href="#reading-the-context-gauge">context gauge</a> below the input helps you decide when to compact.</p>
 <p>Set defaults in <strong>Preferences → Code Intelligence → Compaction preferences</strong>. Model rules override individual defaults for the <strong>source</strong> chat. In <strong>Chat Settings → Compaction for this model</strong>, check a field to override it in the current conversation. Uncheck it to inherit. Switching models restores the overrides for that connection and model.</p>
 <p>For example, to compact at 75% on one Ollama deployment, add this rule to the <code>rules</code> array. Replace the example capacity with the actual deployment limit.</p>
 <pre><code class="language-json">{
