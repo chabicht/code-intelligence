@@ -77,7 +77,7 @@ For `gpt-6-astra` and `gpt-6.2-astra`, including dated snapshots, the plugin omi
 }
 ```
 
-Definitions describe capabilities locally. They do not add models to the provider's list, change connections, enforce token limits or enable compaction. Use [custom parameters](CUSTOM_PARAMS.md#increase-the-context-window) to configure Ollama's actual context size.
+Definitions describe capabilities locally. Capacity settings guide conversation compaction. Ordinary response limits stay unchanged. Use [custom parameters](CUSTOM_PARAMS.md#increase-the-context-window) to configure Ollama's actual context size.
 
 ## How rules combine
 
@@ -327,6 +327,103 @@ You know the input ceiling on a Gemini deployment and the output ceiling on an x
 
 For `Google/models/gemini-example`, keep the `models/` prefix in the rule. Gemini retains its budget control. `Research/grok-example` still has no reasoning control. These entries only record capacity. To change how many tokens the plugin requests, edit **Max. response tokens** in the relevant Chat or Completion section of preferences.
 
+## Conversation compaction
+
+Use **Compact conversation** in an idle chat to save the original and automatically resume with the chat model. Your draft and queued attachments stay unsent. If the compacted chat ends with an assistant message, the plugin adds a short request to continue. The [context gauge](#reading-the-context-gauge) below the input helps you decide when to compact.
+
+Set defaults in **Preferences → Code Intelligence → Compaction preferences**. Model rules override individual defaults for the **source** chat. In **Chat Settings → Compaction for this model**, check a field to override it in the current conversation. Uncheck it to inherit. Switching models restores the overrides for that connection and model.
+
+For example, to compact at 75% on one Ollama deployment, add this rule to the `rules` array. Replace the example capacity with the actual deployment limit.
+
+```json
+{
+  "rules": [
+    {
+      "provider": "OLLAMA",
+      "connection": "Local",
+      "modelPattern": "qwen.*",
+      "tokenLimits": { "contextWindow": 65536 },
+      "compaction": {
+        "automatic": true,
+        "thresholdPercent": 75,
+        "strategy": "PORTABLE",
+        "keepRecentTurns": 1
+      }
+    }
+  ]
+}
+```
+
+The plugin uses the smaller applicable input and context limits. An output limit alone leaves capacity unknown. For Ollama, the CHAT preset's `options.num_ctx` takes precedence over the [running model's context](https://docs.ollama.com/api/ps). A lower configured ceiling still applies. A cold model may need one request before it appears. The plugin checks again after the first reply. Connections configured as OpenAI Chat Completions use model definitions for capacity even if Ollama serves the compatible endpoint. The plugin also checks Gemini and Anthropic model metadata. Bundled limits for selected [GPT-4.1](https://developers.openai.com/api/docs/models/gpt-4.1), [GPT-4o](https://developers.openai.com/api/docs/models/gpt-4o), [GPT-5](https://developers.openai.com/api/docs/models/gpt-5), [GPT-5.2](https://developers.openai.com/api/docs/models/gpt-5.2), [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) and [GPT-5.5](https://developers.openai.com/api/docs/models/gpt-5.5) IDs are scoped to the OpenAI API domain. Set limits explicitly on compatible gateways.
+
+- **Portable** asks the selected model for an editable text handoff. The default uses the current model and preserves exact evidence, constraints and unfinished work. Oversized histories are summarized chronologically in multiple requests. A custom model or prompt selects Portable in Auto mode. Select a named, enabled Compaction template applicable to the source model. A missing reference stops compaction.
+- **Native** requires a supported deployment and the default model and prompt. [OpenAI Responses](https://developers.openai.com/api/docs/guides/compaction) returns an encrypted window. [Anthropic](https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand) returns a signed summary. Native continuations retain a local copy of earlier content even after the source chat is deleted. Switching deployments can restore this larger history. Review the prompt before sending it to the new deployment.
+- **Auto** prefers available native support and uses Portable for other models or when the native request exceeds capacity. Use `nativeSupported` only to describe a verified Responses or Anthropic endpoint. Other providers use Portable.
+
+Compaction sends conversation content, including file context, tool arguments and results, to the summary model. It can incur charges. Check the destination before approving a different connection. To revoke approvals, use **Compaction preferences**. Set `images` to false on a text-only summary model to send image names with an omission notice.
+
+Use **Test compaction** to preview an editable sample before sending it. Inspect the handoff for accuracy. No tools run during summarization. The sample stays out of chat history. A short sample may already be smaller than its summary.
+
+If compaction fails, retry, stop or send once without compaction. Reduce the number of retained turns or the size of pending context if they alone fill the window. A context error or empty response offers a manual retry. An empty response can have other causes, so also check provider logs. The history size limit applies to both chats.
+
+### Compaction output limits
+
+For portable compaction, OpenAI Chat Completions (including vLLM), OpenAI Responses, Ollama, Gemini and xAI choose their own output limits by default. An explicit output limit in the summary connection's CHAT preset still applies. The chat view's ordinary reply limit applies again when the conversation resumes.
+
+Anthropic requires `max_tokens` for both portable and native compaction. The plugin uses an explicit CHAT preset value when present. Otherwise it requests 16,384 tokens or the model's `tokenLimits.output` if smaller.
+
+The plugin reserves space for summaries when splitting long histories. It checks that the resulting continuation fits the known context window and reduces the estimated size before saving it.
+
+If the provider reports `finish_reason = length`, it stopped generating the handoff at a token limit. The error shows the summary model, the requested output limit when set and available usage counts. Reasoning can consume output tokens. Try a more concise compaction prompt or another summary model.
+
+### Reading the context gauge
+
+The gauge estimates how much of the **chat model's** context window the next request will use, even when a different model generates the handoff. The estimate includes the conversation, draft, attached context, images, tool definitions, calls and results. Actual token counts can differ. Leave room for the reply.
+
+Hover over **Context** or the bar to see where the capacity came from, the configured threshold and whether automatic compaction is enabled.
+
+| What you see | What it means |
+| --- | --- |
+| **Checking context size…** | The plugin is looking up the model's capacity. |
+| **Context size unknown** or a diagonally hatched bar in earlier builds | The plugin cannot calculate a fill percentage. The conversation could still have room. Automatic compaction is unavailable, and you can still compact manually. |
+| Vertical marker | The configured threshold, 80% by default. The marker remains visible when automatic compaction is off. |
+| Green | Estimated usage is below the threshold and below 95%. |
+| Yellow | Estimated usage has reached the threshold but is still below 95%. |
+| Red | Estimated usage is at least 95%, regardless of the threshold. |
+| **Compacting…** and an animated bar | The plugin is preparing the handoff or summarizing a part of the conversation. **Stop** cancels the operation. |
+
+Typing can move the gauge past the marker. With automatic compaction enabled, the plugin checks the threshold just before sending a message and after each completed tool batch. If the estimate meets or exceeds the threshold, it compacts first, then resumes the pending request.
+
+#### If Ollama shows an unknown context size
+
+1. Hover over **Context size unknown** to check the connection, model and reason.
+2. For an **Ollama** connection, send a short message to load the model. The plugin checks the running model again after the first reply. If `/api/ps` is unavailable or omits `context_length`, set `options.num_ctx` in the [CHAT preset](CUSTOM_PARAMS.md#increase-the-context-window) to request a specific window.
+3. For an **OpenAI Chat Completions** connection to Ollama, the plugin does not query `/api/ps`. Set `tokenLimits.contextWindow` in [Model definitions](#try-a-connection-override) to match the deployed window. This tells the gauge which limit to use without changing the server configuration.
+
+### Ollama with Qwen 4 for chat and Granite 4.2 for compaction
+
+Select `Local/qwen4` as your chat model. This rule sends the conversation to `granite4.2:3b` on the same Ollama connection to generate the handoff. Qwen 4 then continues the chat with its usual reasoning settings.
+
+```json
+{
+  "rules": [
+    {
+      "provider": "OLLAMA",
+      "connection": "Local",
+      "model": "qwen4",
+      "compaction": {
+        "strategy": "PORTABLE",
+        "model": "Local/granite4.2:3b"
+      }
+    }
+  ]
+}
+```
+
+Use the exact model tags shown in Eclipse. If Qwen appears as `qwen4:latest`, change the outer `model` selector to `qwen4:latest`. Keep `compaction.model` set to `Local/granite4.2:3b`. If your connection has a different name, replace `Local` in both fields.
+
+The plugin sends `"think": false` automatically on Ollama compaction requests.
+
 ## Field reference
 
 Use a JSON object containing a `rules` array. An empty array or blank editor resets the user layer. There is no version field. Unknown fields, explicit nulls and incorrect types are invalid. All rule fields except `provider` are optional.
@@ -343,6 +440,11 @@ Use a JSON object containing a `rules` array. An empty array or blank editor res
 | `compatibility.outputTokenParameter` | Chat Completions only. String `DEFAULT` or `OMIT`. The latter skips automatic `max_completion_tokens` for chat and completion, preserving explicit presets. Built in for IDs containing `mistral` in any case |
 | `compatibility.emitStrictToolFlag` | Chat Completions only. Boolean, default true. False removes `function.strict` on generated modern tools. Built in for `fireworks.ai` and its subdomains. User-supplied tools and legacy format stay unchanged |
 | `tokenLimits.contextWindow`, `tokenLimits.input`, `tokenLimits.output` | Positive integers up to 2,147,483,647 tokens for combined capacity, input and output respectively. Omission inherits the previous value or leaves it unknown |
+| `compaction.automatic`, `compaction.thresholdPercent` | Boolean and integer from 1 through 100. Defaults are true and 80 |
+| `compaction.strategy` | `AUTO`, `PORTABLE` or `NATIVE` |
+| `compaction.model`, `compaction.prompt` | Summary model in `connection/model` form and enabled Compaction template name |
+| `compaction.keepRecentTurns` | Nonnegative integer, default 0. The active request and latest tool batch are protected separately |
+| `compaction.nativeSupported`, `compaction.images` | Boolean capability overrides for native compaction and portable image input |
 
 ## Troubleshooting
 

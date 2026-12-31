@@ -21,6 +21,18 @@ public class AiModelConnection {
 		return modelName;
 	}
 
+	public String id() {
+		return conn.getName() + "/" + modelName;
+	}
+
+	public String deployment() {
+		return conn.getType() + "\n" + conn.getName() + "\n" + conn.getBaseUri() + "\n" + modelName;
+	}
+
+	public ModelProfile profile() {
+		return ModelDefinitions.current().resolve(conn, modelName);
+	}
+
 	public CompletionResult complete(CompletionPrompt completionPrompt) {
 		return conn.performCompletion(modelName, completionPrompt);
 	}

@@ -128,7 +128,7 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 	}
 
 	@Override
-	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+	JsonObject chatRequest(String modelName, ChatConversation chat, int maxResponseTokens) {
 		JsonObject req = createFromPresets(PromptType.CHAT);
 		req.addProperty("model", modelName);
 		req.addProperty("stream", true);
@@ -181,6 +181,12 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 		}
 
 		applyModelProfile(caps, req, "output_config", "effort");
+		return req;
+	}
+
+	@Override
+	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+		JsonObject req = chatRequest(modelName, chat, maxResponseTokens);
 
 		// Create assistant message that will be populated with the response
 		ChatConversation.ChatMessage assistantMessage = new ChatConversation.ChatMessage(
@@ -197,6 +203,7 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 				.POST(HttpRequest.BodyPublishers.ofString(requestBody)).header("x-api-key", apiConnection.getApiKey())
 				.header("Content-Type", "application/json").header("anthropic-version", ANTHROPIC_VERSION);
 
+		if (chat.getNativeWindow() != null) requestBuilder.header("anthropic-beta", CompactionApi.BETA);
 		HttpRequest request = requestBuilder.build();
 		AtomicBoolean responseFinished = new AtomicBoolean(false);
 		Map<Integer, ToolUseInfo> activeToolUses = new TreeMap<>();
@@ -331,8 +338,10 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 						}
 					});
 				} else {
+					String failureBody = response.body().collect(Collectors.joining("\n"));
+					recordContextOverflow(assistantMessage, failureBody);
 					Activator.logError("Streaming chat failed with status: " + response.statusCode() + "\n"
-							+ response.body().collect(Collectors.joining()) + "\n\nRequest JSON:\n" + requestBody,
+							+ failureBody + "\n\nRequest JSON:\n" + requestBody,
 							null);
 				}
 			} finally {
@@ -355,8 +364,11 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 	 */
 	private JsonArray createMessagesArray(ChatConversation chat) {
 		JsonArray messagesJson = new JsonArray();
+		if (chat.getNativeWindow() != null)
+			messagesJson.add(JsonParser.parseString(chat.getNativeWindow()));
 
 		for (ChatMessage msg : new ArrayList<>(chat.getMessages())) {
+			if (chat.getNativeWindow() != null && chat.isHandoff(msg)) continue;
 			// Skip system messages, they're handled separately
 			if (Role.SYSTEM.equals(msg.getRole())) {
 				continue;
@@ -409,7 +421,7 @@ public class AnthropicApiClient extends AbstractApiClient implements IAiApiClien
 		}
 
 		// Cache conversation with default TTL (5 minutes).
-		if (messagesJson.size() > 0) {
+		if (messagesJson.size() > (chat.getNativeWindow() == null ? 0 : 1)) {
 			JsonObject lastMessage = messagesJson.get(messagesJson.size() - 1).getAsJsonObject();
 			JsonArray contentArray = lastMessage.get("content").getAsJsonArray();
 			JsonObject content = contentArray.get(0).getAsJsonObject();

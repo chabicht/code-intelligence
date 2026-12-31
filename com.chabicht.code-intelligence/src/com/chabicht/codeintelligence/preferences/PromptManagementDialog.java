@@ -211,6 +211,15 @@ public class PromptManagementDialog extends Dialog {
 		});
 		btnResetPrompt.setLayoutData(new GridData(SWT.RIGHT, SWT.CENTER, false, false, 1, 1));
 		btnResetPrompt.setText("Reset to default");
+		Button test = new Button(cmpSashLeft, SWT.PUSH);
+		test.setText("Test compaction…");
+		test.setEnabled(prompt.getType() == PromptType.COMPACTION);
+		cvType.addSelectionChangedListener(event ->
+				test.setEnabled(cvType.getStructuredSelection().getFirstElement() == PromptType.COMPACTION));
+		test.addListener(SWT.Selection, e -> new CompactionTestDialog(getShell(),
+				com.chabicht.code_intelligence.Activator.getDefault().getPreferenceStore()
+						.getString(PreferenceConstants.CHAT_MODEL_NAME),
+				com.chabicht.code_intelligence.apiclient.CompactionSettings.global(), stPrompt.getText(), true).open());
 
 		cmpSashRight = new Composite(sashForm, SWT.NONE);
 		GridLayout gl_cmpSashRight = new GridLayout(1, false);
@@ -243,6 +252,9 @@ public class PromptManagementDialog extends Dialog {
 
 		btnUseByDefault = new Button(composite_1, SWT.CHECK);
 		btnUseByDefault.setText("Use by default");
+		btnUseByDefault.setEnabled(prompt.getType() != PromptType.COMPACTION);
+		cvType.addSelectionChangedListener(event -> btnUseByDefault.setEnabled(
+				cvType.getStructuredSelection().getFirstElement() != PromptType.COMPACTION));
 
 		init();
 		m_bindingContext = initDataBindings();
@@ -281,6 +293,7 @@ public class PromptManagementDialog extends Dialog {
 	private void init() {
 		promptTypesList.add(PromptType.INSTRUCT);
 		promptTypesList.add(PromptType.CHAT);
+		promptTypesList.add(PromptType.COMPACTION);
 
 		updatePromptPreview();
 	}
@@ -318,21 +331,23 @@ public class PromptManagementDialog extends Dialog {
 				String html = markdownRenderer.render(markdownParser.parse(markdown));
 				instructPreview.setText(html);
 			}
-		} else if (PromptType.CHAT.equals(prompt.getType())) {
+		} else {
 			if (preview instanceof ChatComponent chat && chat.isReady()) {
 				try {
 					if (chatConversation == null) {
 						chatConversation = new ChatConversation();
 						chatConversation.addMessage(new ChatMessage(Role.SYSTEM,
-								"<details open><summary>System Prompt</summary>" + prompt.getPrompt() + "</details>"),
+								prompt.getPrompt()),
 								false);
-						chatConversation.addMessage(new ChatMessage(Role.USER, "test"), false);
-						chatConversation.addMessage(new ChatMessage(Role.ASSISTANT,
+						if (prompt.getType() == PromptType.CHAT) {
+							chatConversation.addMessage(new ChatMessage(Role.USER, "test"), false);
+							chatConversation.addMessage(new ChatMessage(Role.ASSISTANT,
 								"It seems like you're testing or checking something."
 										+ " Could you clarify what you need help with?"
 										+ " Whether it's a specific question, a problem to solve,"
 										+ " or just exploring, I'm here to assist!"),
 								false);
+						}
 					} else {
 						chatConversation.getMessages().get(0).setContent(prompt.getPrompt());
 					}
@@ -498,6 +513,9 @@ public class PromptManagementDialog extends Dialog {
 
 	private void resetPrompt() {
 		switch (prompt.getType()) {
+		case COMPACTION:
+			prompt.setPrompt(DefaultPrompts.COMPACTION_PROMPT);
+			break;
 		case CHAT:
 			prompt.setPrompt(DefaultPrompts.CHAT_SYSTEM_PROMPT);
 			break;

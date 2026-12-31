@@ -121,8 +121,10 @@ public final class ModelDefinitions {
 		List<ReasoningEffort> efforts;
 		Boolean temperature, topP, topK, autoLimit, strict;
 		Integer contextWindow, input, output;
+		CompactionSettings compaction = CompactionSettings.EMPTY;
 
 		void merge(Values patch) {
+			compaction = compaction.overlay(patch.compaction);
 			if (patch.mode != null) mode = patch.mode;
 			if (patch.efforts != null) efforts = patch.efforts;
 			if (patch.temperature != null) temperature = patch.temperature;
@@ -141,7 +143,7 @@ public final class ModelDefinitions {
 			}
 			return new ModelProfile(mode == null ? ReasoningControlMode.NONE : mode, efforts,
 					!Boolean.FALSE.equals(temperature), !Boolean.FALSE.equals(topP), !Boolean.FALSE.equals(topK),
-					!Boolean.FALSE.equals(autoLimit), !Boolean.FALSE.equals(strict), contextWindow, input, output);
+					!Boolean.FALSE.equals(autoLimit), !Boolean.FALSE.equals(strict), contextWindow, input, output, compaction);
 		}
 	}
 
@@ -164,7 +166,7 @@ public final class ModelDefinitions {
 
 	private static Rule readRule(JsonElement item, String path) {
 		JsonObject rule = object(item, path, "provider", "connection", "model", "modelPattern", "endpointDomain",
-				"reasoning", "sampling", "compatibility", "tokenLimits");
+				"reasoning", "sampling", "compatibility", "tokenLimits", "compaction");
 		ApiType api = choice(ApiType.class, string(rule.get("provider"), path + ".provider"), path + ".provider");
 		String connection = optional(rule, "connection", path);
 		String domain = optional(rule, "endpointDomain", path);
@@ -217,6 +219,20 @@ public final class ModelDefinitions {
 			values.contextWindow = limit(limits, "contextWindow", key);
 			values.input = limit(limits, "input", key);
 			values.output = limit(limits, "output", key);
+		}
+		if (rule.has("compaction")) {
+			String key = path + ".compaction";
+			JsonObject c = object(rule.get("compaction"), key, "automatic", "thresholdPercent", "strategy",
+					"model", "prompt", "keepRecentTurns", "nativeSupported", "images");
+			String strategy = optional(c, "strategy", key);
+			try {
+				values.compaction = new CompactionSettings(bool(c, "automatic", key), limit(c, "thresholdPercent", key),
+						strategy == null ? null : choice(CompactionSettings.Strategy.class, strategy, key + ".strategy"),
+						optional(c, "model", key), optional(c, "prompt", key),
+						limit(c, "keepRecentTurns", key), bool(c, "nativeSupported", key), bool(c, "images", key));
+			} catch (IllegalArgumentException e) {
+				throw invalid(key, e.getMessage());
+			}
 		}
 		return new Rule(api, connection, domain, id, pattern, values);
 	}
@@ -308,7 +324,7 @@ public final class ModelDefinitions {
 		if (value.isJsonPrimitive() && value.getAsJsonPrimitive().isNumber()) {
 			try {
 				int number = Integer.parseInt(value.getAsString());
-				if (number > 0) return number;
+				if (number > 0 || number == 0 && key.equals("keepRecentTurns")) return number;
 			} catch (NumberFormatException ignored) {
 				// Report the field below.
 			}

@@ -59,10 +59,10 @@ public class ChatCopyOptionsExportTest {
 		String markdown = export(conversationWithToolCall("Applied it.", null), true, ToolCallDetail.DETAILED);
 
 		assertTrue(markdown.contains("## Assistant"));
-		assertTrue(markdown.contains("### Tool Call apply_patch"));
+		assertTrue(markdown.contains("> ### 🛠️ Tool Call apply_patch"));
 		assertTrue(markdown.contains("#### Parameters"));
 		assertTrue(markdown.contains("#### Results"));
-		assertFalse(markdown.contains("\n## Tool Call"));
+		assertFalse(markdown.contains("\n> ## 🛠️ Tool Call"));
 	}
 
 	@Test
@@ -70,7 +70,7 @@ public class ChatCopyOptionsExportTest {
 		String markdown = export(conversationWithToolCall("Applied it.", "First I check the file."), true,
 				ToolCallDetail.DETAILED);
 
-		assertTrue(markdown.contains("### Reasoning"));
+		assertTrue(markdown.contains("> ### 💭 Reasoning"));
 		assertTrue(markdown.contains("> First I check the file."));
 	}
 

@@ -38,6 +38,9 @@ import org.eclipse.swt.widgets.Label;
 import org.eclipse.swt.widgets.Shell;
 import org.eclipse.swt.widgets.Text;
 
+import com.chabicht.code_intelligence.apiclient.CompactionSettings;
+import com.chabicht.codeintelligence.preferences.CompactionDialog;
+import com.chabicht.code_intelligence.apiclient.ConnectionFactory;
 import com.chabicht.code_intelligence.Activator;
 import com.chabicht.code_intelligence.apiclient.AiApiConnection;
 import com.chabicht.code_intelligence.apiclient.AiModel;
@@ -54,6 +57,7 @@ public class ChatSettingsDialog extends Dialog {
 
 	private DataBindingContext m_bindingContext;
 	private final ChatSettings settings;
+	final java.util.Map<String, CompactionSettings> compactionOverrides = new java.util.HashMap<>();
 
 	private final WritableList<PromptTemplate> systemPrompts = new WritableList<>();
 	private Composite dialogAreaComposite;
@@ -234,6 +238,24 @@ public class ChatSettingsDialog extends Dialog {
 		});
 		cvSystemPrompt.setContentProvider(new ObservableListContentProvider<PromptTemplate>());
 		cvSystemPrompt.setInput(systemPrompts);
+
+		Button compact = new Button(dialogAreaComposite, SWT.PUSH);
+		compact.setLayoutData(new GridData(SWT.RIGHT, SWT.CENTER, false, false, 3, 1));
+		compact.setText("Compaction for this model…");
+		compact.addListener(SWT.Selection, event -> {
+			try {
+				var source = ConnectionFactory.forChat(settings.getModel());
+				var inherited = CompactionSettings.global().overlay(source.profile().compaction());
+				var dialog = new CompactionDialog(getShell(), source.id(), inherited,
+						compactionOverrides.getOrDefault(source.id(), CompactionSettings.EMPTY), false);
+				if (dialog.open() == OK) {
+					if (dialog.result().equals(CompactionSettings.EMPTY)) compactionOverrides.remove(source.id());
+					else compactionOverrides.put(source.id(), dialog.result());
+				}
+			} catch (RuntimeException e) {
+				org.eclipse.jface.dialogs.MessageDialog.openError(getShell(), "Compaction", e.getMessage());
+			}
+		});
 
 		init();
 		m_bindingContext = initDataBindings();

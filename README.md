@@ -23,6 +23,18 @@ You can open a (for now rudimentary) chat view. Go to *Window* -> *Show View* ->
 
 ![Screenshot: Example of the chat view.](images/chat-view-example.png)
 
+### Compacting a conversation
+
+Use **Compact conversation** beside the transcript when the chat is idle. The plugin saves the original in history and opens a new chat with a continuation handoff. The chat model automatically replies to the handoff using your current system prompt. Your draft and queued attachments stay unsent. For a portable handoff, use **Edit** on the first message to correct omissions without removing later work.
+
+The [context gauge](MODEL_DEFINITIONS.md#reading-the-context-gauge) below the input estimates how much of the chat model's context window is in use. The marker shows the automatic compaction threshold (80% by default). **Context size unknown**, shown as a hatched bar in earlier builds, means the plugin lacks a capacity estimate. Hover for details. Manual compaction still works.
+
+Automatic compaction checks the estimate before a send and after each completed tool batch. During compaction, the gauge switches to a progress indicator. Use **Stop** to cancel. Otherwise the pending request continues once the handoff is ready.
+
+Open **Preferences → Code Intelligence → Compaction preferences** to change defaults or test a sample. Use **Chat Settings → Compaction for this model** for a per-chat override. For local Ollama, check the running model or set the CHAT preset's `options.num_ctx`. See [capacity and model overrides](MODEL_DEFINITIONS.md#conversation-compaction) and [custom handoff prompts](PROMPT-TEMPLATES.md#compaction-prompts).
+
+Compaction can incur additional API charges. A different summary connection receives the selected conversation content after approval. Native continuations keep a local copy of earlier messages for model switching, even after deletion of the original chat. The configured history limit applies to both chats.
+
 ### Adding context information
 
 If you select text in a Java editor, that selection is added automatically to the context of the next chat message.  

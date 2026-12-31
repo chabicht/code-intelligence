@@ -11,6 +11,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.apache.commons.lang3.StringUtils;
 
+import com.chabicht.code_intelligence.apiclient.CompactionSettings;
+
 /**
  * A conversation with a chat model, displayed in the chat view.
  */
@@ -865,7 +867,7 @@ public class ChatConversation {
 
 				if (isNumeric || isShort) {
 					// Simple, single-line value, append directly after "key: "
-					sb.append("> ").append(value).append("  \n");
+					sb.append(value).append("  \n");
 				} else {
 					// Longer, non-markdown text, format as blockquote on new lines
 					sb.append("\n"); // Start blockquote on a new line after "key: "
@@ -916,6 +918,30 @@ public class ChatConversation {
 	}
 
 	private UUID conversationId;
+	private Map<String, CompactionSettings> compactionOverrides = new HashMap<>();
+	private UUID sourceConversationId;
+	private UUID handoffId;
+	private String deployment;
+	private String nativeWindow;
+	private List<ChatMessage> originalPrefix;
+
+	public Map<String, CompactionSettings> getCompactionOverrides() {
+		return compactionOverrides;
+	}
+
+	public UUID getSourceConversationId() { return sourceConversationId; }
+	public void setSourceConversationId(UUID id) { sourceConversationId = id; }
+	public boolean isHandoff(ChatMessage message) { return message.getId().equals(handoffId); }
+	public void setHandoff(ChatMessage message) { handoffId = message == null ? null : message.getId(); }
+	public String getDeployment() { return deployment; }
+	public void setDeployment(String value) { deployment = value; }
+	public String getNativeWindow() { return nativeWindow; }
+	public List<ChatMessage> getOriginalPrefix() { return originalPrefix; }
+	public void setNativeWindow(String json, List<ChatMessage> prefix) {
+		nativeWindow = json;
+		originalPrefix = prefix;
+	}
+
 	private String caption;
 	private final List<ChatMessage> messages = new ArrayList<>();
 	private final Map<ChatOption, Object> options = new HashMap<>();
@@ -960,7 +986,7 @@ public class ChatConversation {
 		void onChatResponseFinished(ChatMessage message);
 	}
 
-	private final List<ChatListener> listeners = new CopyOnWriteArrayList<>();
+	private final transient List<ChatListener> listeners = new CopyOnWriteArrayList<>();
 
 	/**
 	 * Adds a listener to receive conversation updates.

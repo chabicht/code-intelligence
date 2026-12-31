@@ -8,7 +8,8 @@ import com.chabicht.code_intelligence.chat.ChatSettings.ReasoningEffort;
 /** Effective settings for one deployment. Null token counts mean unknown capacity. */
 public record ModelProfile(ReasoningControlMode mode, List<ReasoningEffort> efforts,
 		boolean temperature, boolean topP, boolean topK,
-		boolean autoOutputLimit, boolean emitStrictToolFlag, Integer contextWindow, Integer input, Integer output) {
+		boolean autoOutputLimit, boolean emitStrictToolFlag, Integer contextWindow, Integer input, Integer output,
+		CompactionSettings compaction) {
 
 	public ModelProfile {
 		efforts = List.copyOf(efforts);

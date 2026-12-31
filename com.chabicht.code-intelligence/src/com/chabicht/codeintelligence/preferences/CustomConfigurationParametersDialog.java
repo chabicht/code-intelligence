@@ -108,7 +108,7 @@ public class CustomConfigurationParametersDialog extends Dialog {
 
 		promptTypeCombo = new ComboViewer(composite, SWT.READ_ONLY | SWT.DROP_DOWN);
 		promptTypeCombo.setContentProvider(ArrayContentProvider.getInstance());
-		promptTypeCombo.setInput(PromptType.values());
+		promptTypeCombo.setInput(new PromptType[] { PromptType.INSTRUCT, PromptType.CHAT });
 		promptTypeCombo.setSelection(new StructuredSelection(PromptType.CHAT));
 		GridDataFactory.fillDefaults().align(SWT.FILL, SWT.CENTER).grab(true, false)
 				.applyTo(promptTypeCombo.getControl());

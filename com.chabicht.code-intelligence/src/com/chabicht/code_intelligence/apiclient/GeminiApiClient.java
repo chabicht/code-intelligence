@@ -75,7 +75,7 @@ public class GeminiApiClient extends AbstractApiClient implements IAiApiClient {
 	}
 
 	@Override
-	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+	JsonObject chatRequest(String modelName, ChatConversation chat, int maxResponseTokens) {
 		JsonObject req = createFromPresets(PromptType.CHAT);
 
 		Map<ChatOption, Object> options = chat.getOptions();
@@ -96,14 +96,14 @@ public class GeminiApiClient extends AbstractApiClient implements IAiApiClient {
 
 		JsonObject genConfig = getOrAddJsonObject(req, "generationConfig");
 		setPropertyIfNotPresent(genConfig, "temperature", 0.1);
-		genConfig.addProperty("maxOutputTokens", maxResponseTokens);
+		if (maxResponseTokens > 0) genConfig.addProperty("maxOutputTokens", maxResponseTokens);
 
 		// Reasoning
 		JsonObject thinkingConfig = new JsonObject();
 		if (options.containsKey(REASONING_ENABLED) && Boolean.TRUE.equals(options.get(REASONING_ENABLED))) {
 			int reasoningBudgetTokens = (int) options.get(REASONING_BUDGET_TOKENS);
 
-			genConfig.addProperty("maxOutputTokens", maxResponseTokens + reasoningBudgetTokens);
+			if (maxResponseTokens > 0) genConfig.addProperty("maxOutputTokens", maxResponseTokens + reasoningBudgetTokens);
 
 			thinkingConfig.addProperty("includeThoughts", true);
 			thinkingConfig.addProperty("thinkingBudget", reasoningBudgetTokens);
@@ -111,6 +111,12 @@ public class GeminiApiClient extends AbstractApiClient implements IAiApiClient {
 			thinkingConfig.addProperty("thinkingBudget", 0);
 		}
 		genConfig.add("thinkingConfig", thinkingConfig);
+		return req;
+	}
+
+	@Override
+	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+		JsonObject req = chatRequest(modelName, chat, maxResponseTokens);
 
 		ChatConversation.ChatMessage assistantMessage = new ChatConversation.ChatMessage(
 				ChatConversation.Role.ASSISTANT, "");
@@ -182,6 +188,7 @@ public class GeminiApiClient extends AbstractApiClient implements IAiApiClient {
 						});
 					} else {
 						String body = response.body().collect(Collectors.joining("\n"));
+						recordContextOverflow(assistantMessage, body);
 						Activator.logError("Error " + response.statusCode() + " in API call:\n" + body
 								+ "\n\nRequest JSON:\n" + requestBody);
 						if (asyncRequest != null) {

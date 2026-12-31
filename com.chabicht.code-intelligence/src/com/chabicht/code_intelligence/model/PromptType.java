@@ -3,7 +3,7 @@ package com.chabicht.code_intelligence.model;
 import org.apache.commons.lang3.StringUtils;
 
 public enum PromptType {
-	INSTRUCT("Instruct"), CHAT("Chat");
+	INSTRUCT("Instruct"), CHAT("Chat"), COMPACTION("Compaction");
 
 	private String label;
 

@@ -167,13 +167,13 @@ public class XAiApiClient extends AbstractApiClient implements IAiApiClient {
 	}
 
 	@Override
-	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+	JsonObject chatRequest(String modelName, ChatConversation chat, int maxResponseTokens) {
 		JsonArray messagesJson = buildMessagesJson(chat);
 
 		JsonObject req = createFromPresets(PromptType.CHAT);
 		req.addProperty("model", modelName);
 		req.addProperty("stream", true);
-		req.addProperty("max_completion_tokens", maxResponseTokens); // Corrected parameter name
+		if (maxResponseTokens > 0) req.addProperty("max_completion_tokens", maxResponseTokens);
 		req.add("messages", messagesJson);
 
 		Map<ChatOption, Object> options = chat.getOptions();
@@ -182,6 +182,12 @@ public class XAiApiClient extends AbstractApiClient implements IAiApiClient {
 			patchMissingProperties(req, ToolDefinitions.getInstance().getToolDefinitionsXAi(profile));
 			req.addProperty("parallel_tool_calls", true);
 		}
+		return req;
+	}
+
+	@Override
+	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+		JsonObject req = chatRequest(modelName, chat, maxResponseTokens);
 
 		ChatConversation.ChatMessage assistantMessage = new ChatConversation.ChatMessage(
 				ChatConversation.Role.ASSISTANT, "");
@@ -246,6 +252,7 @@ public class XAiApiClient extends AbstractApiClient implements IAiApiClient {
 					});
 				} else {
 					String errorBody = response.body().collect(Collectors.joining("\n"));
+					recordContextOverflow(assistantMessage, errorBody);
 					Activator.logError(String.format("Streaming chat failed with status: %d. Response: %s. Request: %s",
 							response.statusCode(), errorBody, requestBody), null);
 					assistantMessage

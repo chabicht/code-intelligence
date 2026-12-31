@@ -179,7 +179,7 @@ public class OllamaApiClient extends AbstractApiClient implements IAiApiClient {
 	 * @param maxResponseTokens the maximum number of tokens for the response
 	 */
 	@Override
-	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+	JsonObject chatRequest(String modelName, ChatConversation chat, int maxResponseTokens) {
 		JsonArray messagesJson = buildMessagesJson(chat);
 
 		JsonObject req = createFromPresets(PromptType.CHAT);
@@ -196,7 +196,13 @@ public class OllamaApiClient extends AbstractApiClient implements IAiApiClient {
 
 		JsonObject options = getOrAddJsonObject(req, "options");
 		// setPropertyIfNotPresent(options, NUM_CTX, DEFAULT_CONTEXT_SIZE);
-		setPropertyIfNotPresent(options, "num_predict", maxResponseTokens);
+		if (maxResponseTokens > 0) setPropertyIfNotPresent(options, "num_predict", maxResponseTokens);
+		return req;
+	}
+
+	@Override
+	public void performChat(String modelName, ChatConversation chat, int maxResponseTokens) {
+		JsonObject req = chatRequest(modelName, chat, maxResponseTokens);
 
 		ChatConversation.ChatMessage assistantMessage = new ChatConversation.ChatMessage(
 				ChatConversation.Role.ASSISTANT, "");
@@ -263,8 +269,10 @@ public class OllamaApiClient extends AbstractApiClient implements IAiApiClient {
 						}
 					});
 				} else {
+					String failureBody = response.body().collect(Collectors.joining("\n"));
+					recordContextOverflow(assistantMessage, failureBody);
 					Activator.logError("Streaming chat failed with status: " + response.statusCode()
-							+ "\nResponse body: " + response.body().collect(Collectors.joining("\n")), null);
+							+ "\nResponse body: " + failureBody, null);
 					finalizeAssistantMessage(assistantMessage, chat, responseFinished);
 					asyncRequest = null;
 				}
