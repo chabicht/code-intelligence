@@ -200,7 +200,8 @@ public final class Compaction {
 		String summary = "";
 		for (int i = 0; i < chunks.size(); i++) {
 			checkCanceled();
-			progress.accept("Summarizing part " + (i + 1) + " of " + chunks.size());
+			String part = "part " + (i + 1) + " of " + chunks.size();
+			progress.accept("Summarizing " + part);
 			var chunk = chunks.get(i);
 			String instructions = prompt + (summary.isEmpty() ? "" :
 					"\nUpdate the cumulative handoff with the next excerpt. Return the complete revised handoff.\nPrevious handoff:\n" + summary);
@@ -208,12 +209,12 @@ public final class Compaction {
 				throw new IOException("Cumulative handoff exceeds the remaining window.");
 			chunk.setContent(instructions + "\n\nConversation excerpt:\n" + chunk.getContent());
 			try {
-				summary = api.summarize(chunk, limit);
+				summary = api.summarize(chunk, limit, part);
 			} catch (CompactionApi.Rejected e) {
 				if (!e.unsupported() || chunk.getImageAttachments().isEmpty()) throw e;
 				chunk.setContent(chunk.getContent() + "\nVisual content omitted (model rejected images).");
 				chunk.getImageAttachments().clear();
-				summary = api.summarize(chunk, limit);
+				summary = api.summarize(chunk, limit, part);
 			}
 		}
 		return summary;

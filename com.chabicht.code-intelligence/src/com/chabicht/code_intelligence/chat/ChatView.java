@@ -157,7 +157,7 @@ import com.google.gson.JsonParser;
 
 public class ChatView extends ViewPart {
 	private static final int MIN_UPPER_HEIGHT = 210;
-	private static final int MIN_LOWER_HEIGHT = 130;
+	private static final int MIN_LOWER_HEIGHT = 158;
 	private static final int BUTTON_SIZE = 40;
 	private static final int ATTACHMENT_COMP_HEIGHT = 30;
 	private static final long MESSAGE_UPDATE_THROTTLE_MS = 150L;
@@ -597,6 +597,7 @@ public class ChatView extends ViewPart {
 			final ChatConversation callbackConversation = conversation;
 			final FunctionCallSession callbackSession = functionCallSession;
 			final AiModelConnection callbackConnection = connection;
+			if (callbackConnection != null) ContextBudget.afterResponse(callbackConnection);
 
 			queueMessageUpdate(message, true)
 					.thenCompose(ignored -> {
@@ -1266,9 +1267,6 @@ public class ChatView extends ViewPart {
 		btnCopyAll.setImage(copyImage);
 		btnCopyAll.setFont(smallButtonSymbolFont);
 		addCopyOptionsMenu(btnCopyAll);
-		compactionControls = new CompactionControls(upperComposite, ThemeUtil.isDarkTheme(), BUTTON_SIZE, () -> {
-			if (!isChatFlowBusy()) beginRequest(null, false, true);
-		});
 
 		// --- Sash ---
 		final Sash sash = new Sash(outer, SWT.HORIZONTAL);
@@ -1356,6 +1354,11 @@ public class ChatView extends ViewPart {
 		btnSend.setToolTipText("Send message (Ctrl + Enter)");
 		btnSend.setText("\u25B6"); // Play ▶️
 		btnSend.setFont(buttonSymbolFont);
+
+		compactionControls = new CompactionControls(upperComposite, lowerComposite,
+				ThemeUtil.isDarkTheme(), BUTTON_SIZE, () -> {
+			if (!isChatFlowBusy()) beginRequest(null, false, true);
+		});
 
 		// --- Configure FormLayout Attachments ---
 
@@ -2032,12 +2035,16 @@ public class ChatView extends ViewPart {
 		meterVersion++;
 		compactionControls.compactButton.setEnabled(false);
 		btnSettings.setEnabled(false);
+		if (request.manual() || force) compactionControls.progress("Preparing");
 		btnSend.setText("\u23F9");
 		var display = btnSend.getDisplay();
 		compactionJob = compactionWorker.submit(() -> {
 			try {
 				var plan = request.plan(original, config, force);
 				var target = plan.target();
+				if (plan.compact()) runOnUiThread(() -> {
+					if (isCurrentChatSession(generation, original, session)) compactionControls.progress("Preparing");
+				});
 				boolean[] allowed = { true };
 				if (plan.expanded() || target != model) {
 					display.syncExec(() -> {
@@ -2055,6 +2062,7 @@ public class ChatView extends ViewPart {
 				}
 				var result = request.execute(plan, status -> runOnUiThread(() -> {
 					if (isCurrentChatSession(generation, original, session)) {
+						compactionControls.progress(status);
 						btnSend.setToolTipText(status + " • Click to cancel");
 						getViewSite().getActionBars().getStatusLineManager().setMessage(status);
 					}
@@ -2083,6 +2091,7 @@ public class ChatView extends ViewPart {
 
 	private void compactionFailed(Exception e, ChatMessage pending, boolean active, boolean force,
 			AiModelConnection model, CompactionRequest request) {
+		compactionControls.showContext();
 		String reason = StringUtils.defaultIfBlank(e.getMessage(), "Malformed provider response. Check the model configuration.");
 		if (request.manual()) {
 			stopCompaction();
@@ -2108,6 +2117,7 @@ public class ChatView extends ViewPart {
 
 	private void dispatch(AiModelConnection model, ChatMessage pending) {
 		compactionJob = null;
+		compactionControls.showContext();
 		getViewSite().getActionBars().getStatusLineManager().setMessage(null);
 		btnSend.setToolTipText("Stop response");
 		if (Compaction.prepare(conversation, model)) displayContinuation(conversation);
@@ -2130,6 +2140,7 @@ public class ChatView extends ViewPart {
 		chatSessionGeneration.incrementAndGet();
 		if (compactionJob != null) compactionJob.cancel(true);
 		compactionJob = null;
+		compactionControls.showContext();
 		connection = null;
 		btnSettings.setEnabled(true);
 		btnSend.setText("\u25B6");

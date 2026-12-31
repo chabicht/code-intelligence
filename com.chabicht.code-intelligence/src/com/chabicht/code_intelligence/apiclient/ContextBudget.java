@@ -15,8 +15,18 @@ import com.google.gson.JsonObject;
 
 /** Local estimates, optionally bounded by deployment metadata. Zero denotes unknown capacity. */
 public record ContextBudget(int capacity, String source, boolean nativeSupported) {
-	private record Metadata(int limit, boolean nativeSupported, long expires) {}
+	private record Metadata(int limit, boolean nativeSupported, long expires, String problem) {
+		Metadata(int limit, boolean nativeSupported, long expires) {
+			this(limit, nativeSupported, expires, null);
+		}
+	}
 	private static final Map<String, Metadata> CACHE = new ConcurrentHashMap<>();
+
+	/** A first response can load a previously idle model before a negative /api/ps cache entry expires. */
+	public static void afterResponse(AiModelConnection model) {
+		if (model.getConn().getType() == ApiType.OLLAMA)
+			CACHE.computeIfPresent(model.deployment(), (key, info) -> info.limit == 0 ? null : info);
+	}
 
 	public boolean triggers(int tokens, CompactionSettings settings) {
 		return settings.automatic() && capacity > 0 && tokens * 100L >= (long) capacity * settings.thresholdPercent();
@@ -29,6 +39,7 @@ public record ContextBudget(int capacity, String source, boolean nativeSupported
 		int runtime = 0;
 		boolean supported = false;
 		String label = "Model definitions";
+		String problem = null;
 		if (api == ApiType.OLLAMA) {
 			var preset = ((AbstractApiClient) model.getConn().getApiClient()).createFromPresets(PromptType.CHAT);
 			runtime = number(preset.getAsJsonObject("options"), "num_ctx");
@@ -42,6 +53,7 @@ public record ContextBudget(int capacity, String source, boolean nativeSupported
 			}
 			if (info != null) {
 				runtime = info.limit;
+				problem = info.problem;
 				supported = info.nativeSupported;
 				label = api == ApiType.OLLAMA ? "Ollama /api/ps" : "Provider metadata";
 			}
@@ -50,7 +62,12 @@ public record ContextBudget(int capacity, String source, boolean nativeSupported
 		if (api != ApiType.OPENAI_RESPONSES && api != ApiType.ANTHROPIC) supported = false;
 		if (runtime == 0 || ceiling > 0 && ceiling <= runtime) label = "Model definitions";
 		int capacity = smaller(ceiling, runtime);
-		return new ContextBudget(capacity, capacity == 0 ? "Unknown. Set tokenLimits.contextWindow in Model Definitions" : label, supported);
+		if (capacity == 0) {
+			String hint = api == ApiType.OLLAMA ? "Set CHAT options.num_ctx or tokenLimits.contextWindow in Model Definitions."
+					: "Set tokenLimits.contextWindow in Model Definitions.";
+			label = model.id() + " (" + api.getName() + ")\n" + (problem == null ? "" : problem + "\n") + hint;
+		}
+		return new ContextBudget(capacity, label, supported);
 	}
 
 	static int smaller(Integer a, Integer b) {
@@ -76,11 +93,13 @@ public record ContextBudget(int capacity, String source, boolean nativeSupported
 			case OLLAMA:
 				for (var item : api.request("api/ps", null, false).getAsJsonArray("models")) {
 					var obj = item.getAsJsonObject();
-					String id = obj.get(obj.has("name") ? "name" : "model").getAsString();
-					if (id.equals(name) || id.equals(name + ":latest"))
-						return new Metadata(number(obj, "context_length"), false, now + 15000);
+					if (matches(obj, "name", name) || matches(obj, "model", name)) {
+						int size = number(obj, "context_length");
+						if (size > 0) return new Metadata(size, false, now + 15000);
+						return new Metadata(0, false, now + 5000, "Ollama /api/ps did not report context_length.");
+					}
 				}
-				break;
+				return new Metadata(0, false, now + 5000, "Ollama /api/ps did not list this model as running.");
 			case GEMINI:
 				return new Metadata(number(api.request(name, null, false), "inputTokenLimit"), false, now + 3600000);
 			case ANTHROPIC:
@@ -94,10 +113,19 @@ public record ContextBudget(int capacity, String source, boolean nativeSupported
 			default:
 				break;
 			}
-		} catch (java.io.IOException | RuntimeException ignored) {
-			// A compatible gateway may provide chat only. Never block ordinary sends on discovery.
+		} catch (java.io.IOException | RuntimeException error) {
+			// Report discovery failures without exposing response bodies or blocking ordinary sends.
+			String reason = error instanceof CompactionApi.Rejected r ? "HTTP " + r.status : error.getClass().getSimpleName();
+			String endpoint = model.getConn().getType() == ApiType.OLLAMA ? "Ollama /api/ps" : "Provider metadata";
+			return new Metadata(0, false, now + 5000, endpoint + " unavailable (" + reason + ").");
 		}
 		return new Metadata(0, false, now + 5000);
+	}
+
+	private static boolean matches(JsonObject model, String field, String name) {
+		if (!model.has(field) || !model.get(field).isJsonPrimitive()) return false;
+		String id = model.get(field).getAsString();
+		return id.equals(name) || id.equals(name + ":latest") || name.equals(id + ":latest");
 	}
 
 	public static int text(String s) {

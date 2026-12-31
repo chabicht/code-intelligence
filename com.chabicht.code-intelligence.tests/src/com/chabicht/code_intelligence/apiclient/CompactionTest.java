@@ -46,6 +46,7 @@ class CompactionTest {
 	private final CountDownLatch received = new CountDownLatch(1);
 	private final CountDownLatch release = new CountDownLatch(1);
 	private volatile boolean delay;
+	private volatile String running = "{\"models\":[{\"name\":\"coder:latest\",\"context_length\":2048}]}";
 
 	@BeforeEach
 	void start() throws Exception {
@@ -57,7 +58,7 @@ class CompactionTest {
 				int code = 200;
 				if (exchange.getRequestMethod().equals("GET")) {
 					body = switch (uri) {
-					case "/api/ps" -> "{\"models\":[{\"name\":\"coder:latest\",\"context_length\":2048}]}";
+					case "/api/ps" -> running;
 					case "/models/coder" -> "{\"max_input_tokens\":5000,\"capabilities\":{\"compaction\":{\"supported\":true}}}";
 					default -> "{\"inputTokenLimit\":6000}";
 					};
@@ -301,6 +302,34 @@ class CompactionTest {
 		assertEquals(1, Compaction.chunks(List.of(m), 1800, true).get(0).getImageAttachments().size());
 		AbstractApiClient.recordContextOverflow(m, "context_length_exceeded");
 		assertEquals(true, m.getMetadata("context_overflow"));
+	}
+
+	@Test
+	void coldOllamaModelRefreshesAfterFirstReply() throws Exception {
+		var source = model(OLLAMA);
+		running = "{\"models\":[]}";
+		var cold = ContextBudget.resolve(source, true);
+		assertEquals(0, cold.capacity());
+		assertTrue(cold.source().contains("did not list"));
+		running = "{\"models\":[{\"name\":\"other\",\"model\":\"coder:latest\",\"context_length\":8192}]}";
+		ContextBudget.afterResponse(source);
+		assertEquals(8192, ContextBudget.resolve(source, true).capacity());
+	}
+
+	@Test
+	void truncatedOutputReportsRequestedCapAndProviderUsage() {
+		response = """
+				{"choices":[{"finish_reason":"length","message":{"content":"discard me"}}],
+				 "usage":{"prompt_tokens":743,"completion_tokens":4096,"completion_tokens_details":{"reasoning_tokens":3100}}}
+				""";
+		var error = assertThrows(IOException.class, () -> compact(history(), model(OPENAI), Strategy.PORTABLE, false));
+		for (String text : List.of("Local/coder", "part 1 of 1", "finish_reason = length", "output limit: 4096",
+				"Input: 743", "Output: 4096", "Reasoning: 3100")) assertTrue(error.getMessage().contains(text), text);
+		assertFalse(error.getMessage().contains("discard me"));
+		response = "{\"done\":true,\"done_reason\":\"length\",\"eval_count\":512}";
+		error = assertThrows(IOException.class, () -> compact(history(), model(OLLAMA), Strategy.PORTABLE, false));
+		assertTrue(error.getMessage().contains("output limit: 512"));
+		assertTrue(error.getMessage().contains("Output: 512"));
 	}
 
 	@Test

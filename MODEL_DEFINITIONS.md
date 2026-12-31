@@ -329,7 +329,7 @@ For `Google/models/gemini-example`, keep the `models/` prefix in the rule. Gemin
 
 ## Conversation compaction
 
-Use **Compact conversation** in an idle chat to save the original and start a continuation. Automatic compaction checks the estimated context before user requests and after completed tool batches. The bar shows an estimate based on text, attached files, images and tools. A striped bar means capacity is unknown and only manual compaction is available. The default trigger is 80%. Estimates can miss the actual limit, especially with images or reasoning. Leave room for the response.
+Use **Compact conversation** in an idle chat to save the original and start a continuation. The [context gauge](#reading-the-context-gauge) below the input helps you decide when to compact.
 
 Set defaults in **Preferences → Code Intelligence → Compaction preferences**. Model rules override individual defaults for the **source** chat. In **Chat Settings → Compaction for this model**, check a field to override it in the current conversation. Uncheck it to inherit. Switching models restores the overrides for that connection and model.
 
@@ -354,7 +354,7 @@ For example, to compact at 75% on one Ollama deployment, add this rule to the `r
 }
 ```
 
-The plugin uses the smaller applicable input and context limits. An output limit alone leaves capacity unknown. For Ollama, the CHAT preset's `options.num_ctx` takes precedence over the [running model's context](https://docs.ollama.com/api/ps). A lower configured ceiling still applies. A cold model may need one request before it appears. The plugin also checks Gemini and Anthropic model metadata. Bundled limits for selected [GPT-4.1](https://developers.openai.com/api/docs/models/gpt-4.1), [GPT-4o](https://developers.openai.com/api/docs/models/gpt-4o), [GPT-5](https://developers.openai.com/api/docs/models/gpt-5), [GPT-5.2](https://developers.openai.com/api/docs/models/gpt-5.2), [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) and [GPT-5.5](https://developers.openai.com/api/docs/models/gpt-5.5) IDs are scoped to the OpenAI API domain. Set limits explicitly on compatible gateways.
+The plugin uses the smaller applicable input and context limits. An output limit alone leaves capacity unknown. For Ollama, the CHAT preset's `options.num_ctx` takes precedence over the [running model's context](https://docs.ollama.com/api/ps). A lower configured ceiling still applies. A cold model may need one request before it appears. The plugin checks again after the first reply. Connections configured as OpenAI Chat Completions use model definitions for capacity even if Ollama serves the compatible endpoint. The plugin also checks Gemini and Anthropic model metadata. Bundled limits for selected [GPT-4.1](https://developers.openai.com/api/docs/models/gpt-4.1), [GPT-4o](https://developers.openai.com/api/docs/models/gpt-4o), [GPT-5](https://developers.openai.com/api/docs/models/gpt-5), [GPT-5.2](https://developers.openai.com/api/docs/models/gpt-5.2), [GPT-5.4](https://developers.openai.com/api/docs/models/gpt-5.4) and [GPT-5.5](https://developers.openai.com/api/docs/models/gpt-5.5) IDs are scoped to the OpenAI API domain. Set limits explicitly on compatible gateways.
 
 - **Portable** asks the selected model for an editable text handoff. The default uses the current model and preserves exact evidence, constraints and unfinished work. Oversized histories are summarized chronologically in multiple requests. A custom model or prompt selects Portable in Auto mode. Select a named, enabled Compaction template applicable to the source model. A missing reference stops compaction.
 - **Native** requires a supported deployment and the default model and prompt. [OpenAI Responses](https://developers.openai.com/api/docs/guides/compaction) returns an encrypted window. [Anthropic](https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand) returns a signed summary. Native continuations retain a local copy of earlier content even after the source chat is deleted. Switching deployments can restore this larger history. Review the prompt before sending it to the new deployment.
@@ -365,6 +365,30 @@ Compaction sends conversation content, including file context, tool arguments an
 Use **Test compaction** to preview an editable sample before sending it. Inspect the handoff for accuracy. No tools run during summarization. The sample stays out of chat history. A short sample may already be smaller than its summary.
 
 If compaction fails, retry, stop or send once without compaction. Reduce the number of retained turns or the size of pending context if they alone fill the window. A context error or empty response offers a manual retry. An empty response can have other causes, so also check provider logs. The history size limit applies to both chats.
+
+### Reading the context gauge
+
+The gauge estimates how much of the **chat model's** context window the next request will use, even when a different model generates the handoff. The estimate includes the conversation, draft, attached context, images, tool definitions, calls and results. Actual token counts can differ. Leave room for the reply.
+
+Hover over **Context** or the bar to see where the capacity came from, the configured threshold and whether automatic compaction is enabled.
+
+| What you see | What it means |
+| --- | --- |
+| **Checking context size…** | The plugin is looking up the model's capacity. |
+| **Context size unknown** or a diagonally hatched bar in earlier builds | The plugin cannot calculate a fill percentage. The conversation could still have room. Automatic compaction is unavailable, and you can still compact manually. |
+| Vertical marker | The configured threshold, 80% by default. The marker remains visible when automatic compaction is off. |
+| Green | Estimated usage is below the threshold and below 95%. |
+| Yellow | Estimated usage has reached the threshold but is still below 95%. |
+| Red | Estimated usage is at least 95%, regardless of the threshold. |
+| **Compacting…** and an animated bar | The plugin is preparing the handoff or summarizing a part of the conversation. **Stop** cancels the operation. |
+
+Typing can move the gauge past the marker. With automatic compaction enabled, the plugin checks the threshold just before sending a message and after each completed tool batch. If the estimate meets or exceeds the threshold, it compacts first, then resumes the pending request.
+
+#### If Ollama shows an unknown context size
+
+1. Hover over **Context size unknown** to check the connection, model and reason.
+2. For an **Ollama** connection, send a short message to load the model. The plugin checks the running model again after the first reply. If `/api/ps` is unavailable or omits `context_length`, set `options.num_ctx` in the [CHAT preset](CUSTOM_PARAMS.md#increase-the-context-window) to request a specific window.
+3. For an **OpenAI Chat Completions** connection to Ollama, the plugin does not query `/api/ps`. Set `tokenLimits.contextWindow` in [Model definitions](#try-a-connection-override) to match the deployed window. This tells the gauge which limit to use without changing the server configuration.
 
 ### Ollama with Qwen 4 for chat and Granite 4.2 for compaction
 
@@ -389,6 +413,8 @@ Select `Local/qwen4` as your chat model. This rule sends the conversation to `gr
 Use the exact model tags shown in Eclipse. If Qwen appears as `qwen4:latest`, change the outer `model` selector to `qwen4:latest`. Keep `compaction.model` set to `Local/granite4.2:3b`. If your connection has a different name, replace `Local` in both fields.
 
 The plugin sends `"think": false` automatically on Ollama compaction requests.
+
+If the provider reports `finish_reason = length`, it stopped generating the handoff at a token limit. The error shows the summary model, the requested output limit when set and available usage counts. Reasoning can consume output tokens. Try a more concise compaction prompt or another summary model. The summary has a separate budget from ordinary chat responses.
 
 ## Field reference
 

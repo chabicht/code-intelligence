@@ -75,7 +75,7 @@ final class CompactionApi {
 		return body;
 	}
 
-	String summarize(ChatMessage input, int limit) throws IOException, InterruptedException {
+	String summarize(ChatMessage input, int limit, String part) throws IOException, InterruptedException {
 		ChatConversation chat = new ChatConversation();
 		chat.addMessage(input, false);
 		var body = build(chat, limit);
@@ -113,15 +113,23 @@ final class CompactionApi {
 		switch (type) {
 		case OPENAI, XAI -> {
 			var choice = result.getAsJsonArray("choices").get(0).getAsJsonObject();
+			if ("length".equalsIgnoreCase(string(choice, "finish_reason")))
+				throw truncated(part, body, result, "finish_reason = length");
 			require(choice, "finish_reason", "stop");
 			text.append(string(choice.getAsJsonObject("message"), "content"));
 		}
 		case OLLAMA -> {
+			if ("length".equalsIgnoreCase(string(result, "done_reason")))
+				throw truncated(part, body, result, "done_reason = length");
 			require(result, "done", "true");
 			if (result.has("done_reason")) require(result, "done_reason", "stop");
 			text.append(string(result.getAsJsonObject("message"), "content"));
 		}
 		case OPENAI_RESPONSES -> {
+			if ("incomplete".equals(string(result, "status")) && result.has("incomplete_details")
+					&& result.get("incomplete_details").isJsonObject()
+					&& "max_output_tokens".equals(string(result.getAsJsonObject("incomplete_details"), "reason")))
+				throw truncated(part, body, result, "max_output_tokens");
 			require(result, "status", "completed");
 			for (var item : result.getAsJsonArray("output")) {
 				var obj = item.getAsJsonObject();
@@ -129,11 +137,15 @@ final class CompactionApi {
 			}
 		}
 		case ANTHROPIC -> {
+			if ("max_tokens".equals(string(result, "stop_reason")))
+				throw truncated(part, body, result, "stop_reason = max_tokens");
 			require(result, "stop_reason", "end_turn");
 			append(text, result, "content", "text");
 		}
 		case GEMINI -> {
 			var candidate = result.getAsJsonArray("candidates").get(0).getAsJsonObject();
+			if ("MAX_TOKENS".equals(string(candidate, "finishReason")))
+				throw truncated(part, body, result, "finishReason = MAX_TOKENS");
 			require(candidate, "finishReason", "STOP");
 			append(text, candidate.getAsJsonObject("content"), "parts", null);
 		}
@@ -141,6 +153,41 @@ final class CompactionApi {
 		String handoff = com.chabicht.code_intelligence.util.ReasoningSplitter.split(text.toString()).getMessage();
 		if (handoff.isBlank()) throw new IOException("The summary was empty. Check the model and output limit.");
 		return handoff.strip();
+	}
+
+	private IOException truncated(String part, JsonObject body, JsonObject result, String reason) {
+		String cap = switch (type) {
+		case OPENAI, XAI -> body.has("max_completion_tokens") ? string(body, "max_completion_tokens") : string(body, "max_tokens");
+		case OPENAI_RESPONSES -> string(body, "max_output_tokens");
+		case ANTHROPIC -> string(body, "max_tokens");
+		case GEMINI -> string(body.getAsJsonObject("generationConfig"), "maxOutputTokens");
+		case OLLAMA -> string(body.getAsJsonObject("options"), "num_predict");
+		};
+		var message = new StringBuilder(model.id()).append(" (").append(type.getName()).append(") stopped generating ")
+				.append(part).append(" at a token limit (").append(reason).append("). The incomplete handoff was discarded.\n\n");
+		message.append(cap.isEmpty() ? "The provider chose the output limit."
+				: "Requested summary output limit: " + cap + " tokens.");
+		var usage = type == ApiType.OLLAMA ? result : result.get(type == ApiType.GEMINI ? "usageMetadata" : "usage");
+		if (usage != null && usage.isJsonObject()) {
+			var counts = usage.getAsJsonObject();
+			appendCount(message, counts, "Input", "prompt_tokens", "input_tokens", "prompt_eval_count", "promptTokenCount");
+			appendCount(message, counts, "Output", "completion_tokens", "output_tokens", "eval_count", "candidatesTokenCount");
+			if (counts.has("completion_tokens_details") && counts.get("completion_tokens_details").isJsonObject())
+				appendCount(message, counts.getAsJsonObject("completion_tokens_details"), "Reasoning", "reasoning_tokens");
+		}
+		message.append("\n\nTry a compaction prompt that asks for a shorter handoff or choose another summary model. "
+				+ "Check the summary model’s context and output limits in Model Definitions.");
+		return new IOException(message.toString());
+	}
+
+	private static void appendCount(StringBuilder message, JsonObject counts, String label, String... keys) {
+		for (String key : keys) {
+			String count = string(counts, key);
+			if (count.matches("[0-9]+")) {
+				message.append("\n").append(label).append(": ").append(count).append(" tokens.");
+				return;
+			}
+		}
 	}
 
 	private static void append(StringBuilder text, JsonObject obj, String key, String type) {
@@ -185,6 +232,8 @@ final class CompactionApi {
 		config.addProperty("type", "summarize");
 		body.add("compaction", config);
 		var result = request("messages", body, true);
+		if ("max_tokens".equals(string(result, "stop_reason")))
+			throw truncated("the native summary", body, result, "stop_reason = max_tokens");
 		require(result, "stop_reason", "compaction");
 		var content = result.getAsJsonArray("content");
 		var block = content.get(0).getAsJsonObject();

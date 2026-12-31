@@ -27,7 +27,9 @@ You can open a (for now rudimentary) chat view. Go to *Window* -> *Show View* ->
 
 Use **Compact conversation** beside the transcript when the chat is idle. The plugin saves the original in history and opens a new chat with a continuation handoff. Your draft, attachments and system prompt carry over. For a portable handoff, use **Edit** on the first message to correct omissions without removing later work.
 
-The bar below the button estimates how full the context is. Its marker defaults to 80%. A striped bar means the capacity is unknown. Manual compaction still works. Automatic compaction runs before a send or after a tool batch, then continues the pending request. Stop cancels compaction. An empty reply can also indicate a provider or network problem.
+The [context gauge](MODEL_DEFINITIONS.md#reading-the-context-gauge) below the input estimates how much of the chat model's context window is in use. The marker shows the automatic compaction threshold (80% by default). **Context size unknown**, shown as a hatched bar in earlier builds, means the plugin lacks a capacity estimate. Hover for details. Manual compaction still works.
+
+Automatic compaction checks the estimate before a send and after each completed tool batch. During compaction, the gauge switches to a progress indicator. Use **Stop** to cancel. Otherwise the pending request continues once the handoff is ready.
 
 Open **Preferences → Code Intelligence → Compaction preferences** to change defaults or test a sample. Use **Chat Settings → Compaction for this model** for a per-chat override. For local Ollama, check the running model or set the CHAT preset's `options.num_ctx`. See [capacity and model overrides](MODEL_DEFINITIONS.md#conversation-compaction) and [custom handoff prompts](PROMPT-TEMPLATES.md#compaction-prompts).
 
